@@ -8,6 +8,7 @@ VRAM and the register file as `hostbus` does: destroyed, for the next stage to s
 Expected values come from the V9938 data book and openMSX, never from this firmware.
 """
 
+import contextlib
 import struct
 import time
 
@@ -341,19 +342,31 @@ def line_flag(p, reg, check):
           "%.2f / %.2f" % (seen[0x00], seen[0x10]))
 
 
+def select(t, base):
+    t.lock()
+    t.conf(CONF_VDP_BASE, base)
+    t.write(t.inst + t.off["configDirty"], b"\x01")
+    time.sleep(0.2)
+
+
+@contextlib.contextmanager
+def selected(t):
+    """The V9938 base for the duration, and the TMS9918A base back afterwards."""
+    select(t, 1)
+    try:
+        yield
+    finally:
+        select(t, 0)
+
+
 def run(t, cdc=None):
     if "v9938" not in t.off:
         return {"ok": True, "skipped": True, "failures": [], "notes": []}
 
     check = Checks()
-    t.lock()
-    t.conf(CONF_VDP_BASE, 1)
-    t.write(t.inst + t.off["configDirty"], b"\x01")
-    time.sleep(0.2)
-    check("CAPS reports the V9938", t.conf(CONF_CAPS) == 1)
-    check("config selects the V9938 base", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
-
-    try:
+    with selected(t):
+        check("CAPS reports the V9938", t.conf(CONF_CAPS) == 1)
+        check("config selects the V9938 base", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
         with probe_module.opened(probe_module.spec(cdc)) as p:
             reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
             bus(t, p, reg, check)
@@ -369,12 +382,11 @@ def run(t, cdc=None):
             reg(57, 0x1C)
             reg(57, 0x1C)
             check("F18A unlock under the V9938 base", t.read(t.inst + t.off["isUnlocked"], 1)[0] == 1)
+            t.conf(CONF_VDP_BASE, 0)
+            t.write(t.inst + t.off["configDirty"], b"\x01")
+            time.sleep(0.2)
+            check("an unlocked base change waits for the next boot", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
             reg(57, 0x00)
-    finally:
-        t.lock()
-        t.conf(CONF_VDP_BASE, 0)
-        t.write(t.inst + t.off["configDirty"], b"\x01")
-        time.sleep(0.2)
 
     notes = ["port 2/3 reads alias ports 0/1: the read PIO does not sample MODE1"]
     return {"ok": not check.failures, "failures": check.failures, "notes": notes}
