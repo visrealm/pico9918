@@ -36,6 +36,9 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
 * R#18 (display adjust) is stored but has no effect.
+* Sprite mode 1 on the V9938 sets the collision flag but not the collision coordinates in S#3 to S#6.
+* Commands complete faster than on a real V9938, so software that times them will see different
+  results.
 
 ## v1.3.0 - unreleased
 
