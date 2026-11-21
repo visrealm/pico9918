@@ -31,6 +31,13 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 * The line interrupt on R#19, and the V9938 status registers S#0 to S#9.
 * The F18A unlock still works with the V9938 selected, so F18A software and the configurator keep
   working.
+* A Base VDP row at the top of the configurator's main menu, shown when the firmware has the V9938.
+
+### Changed
+
+* The configurator's Output menu is now Video, and CRT scanlines and Scanline sprites moved into it.
+* Saving a change to the output driver, VGA mode or SCART mode now says a reboot is required, as a
+  clock change already did.
 
 ### Known limitations
 
