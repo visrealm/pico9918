@@ -137,6 +137,29 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
  * pushed here is host PIO policy, not a library decision about which status
  * register is selected.
  */
+#if PICO9918_V9938_BASE
+#define PICO9918_HOST_STATUS_VISIBLE() \
+  do { \
+    uint32_t readAhead = 0xff | (nextValue << 8); \
+    if (PICO9918_V9938_ACTIVE(tms9918)) \
+    { \
+      int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
+      readAhead |= (pico9918_v9938_status_peek(vr)) << 16; \
+      readAhead |= vr << 24; \
+    } \
+    else if (tms9918->isUnlocked) \
+    { \
+      int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
+      readAhead |= (TMS_STATUS(tms9918, vr)) << 16; \
+      readAhead |= vr << 24; \
+    } \
+    else \
+    { \
+      readAhead |= (TMS_STATUS(tms9918, 0)) << 16; \
+    } \
+    pio_sm_put(TMS_PIO, tmsReadSm, readAhead); \
+  } while (0)
+#else
 #define PICO9918_HOST_STATUS_VISIBLE() \
   do { \
     uint32_t readAhead = 0xff;              /* pin direction */ \
@@ -153,6 +176,7 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
     } \
     pio_sm_put(TMS_PIO, tmsReadSm, readAhead); \
   } while (0)
+#endif
 
 
 /*
