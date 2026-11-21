@@ -22,6 +22,11 @@ on:
         required: false
         type: string
         default: ''
+      cmake-args:
+        description: 'Extra CMake arguments for the firmware configure'
+        required: false
+        type: string
+        default: ''
       run-windows:
         description: 'Whether to run Windows job'
         required: false
@@ -65,7 +70,7 @@ jobs:
       run: |
         mkdir build
         cd build
-        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}"
+        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}" ${{ inputs.cmake-args }}
 
     - name: Build Firmware
       if: ${{ inputs.build-firmware }}
@@ -135,7 +140,7 @@ jobs:
       run: |
         mkdir build
         cd build
-        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}"
+        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}" ${{ inputs.cmake-args }}
 
     - name: Build Firmware
       if: ${{ inputs.build-firmware }}
@@ -202,7 +207,7 @@ jobs:
       run: |
         mkdir build
         cd build
-        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}"
+        cmake -S .. -B . -G Ninja -DPICO_SDK_FETCH_FROM_GIT=ON "-DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1" -DPICO9918_BUILD_COMBINED=ON "-DPICO9918_PRERELEASE=${{ inputs.prerelease }}" ${{ inputs.cmake-args }}
 
     - name: Build Firmware
       if: ${{ inputs.build-firmware }}

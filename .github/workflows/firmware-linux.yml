@@ -34,3 +34,14 @@ jobs:
       run-windows: false
       run-linux: true
       run-macos: false
+
+  build-v9938:
+    uses: ./.github/workflows/build-common.yml
+    with:
+      build-firmware: true
+      build-configurator: false
+      artifact-name-suffix: linux-v9938
+      cmake-args: -DPICO9918_V9938_BASE=ON
+      run-windows: false
+      run-linux: true
+      run-macos: false
