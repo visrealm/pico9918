@@ -140,6 +140,21 @@ def bitmaps(t, reg, check):
               "rows %d bad %s" % (rows, bad[:4]))
 
 
+def interlace(t, reg, check):
+    """IL with EO: both fields at once on a progressive output, the even field on page 0."""
+    t.write(t.vdp, PLANAR)
+    reg(1, 0)
+    for i, v in ((0, 0x0E), (2, 0x3F), (8, 0x22), (9, 0x8C), (13, 0), (23, 0)):
+        reg(i, v)
+    reg(1, 0x40)
+    t.wait_frames(4)
+    rows, data = t.capture()
+    want = lambda r: LOGICAL[((r & 1) << 16) | ((r >> 1) << 8):][:256]
+    bad = [r for r in range(min(rows, 424)) if data[r * t.width:(r + 1) * t.width] != want(r)]
+    check("G7 interlaced with EO", rows == 424 and not bad and not t.dropped, "rows %d bad %s" % (rows, bad[:4]))
+    reg(9, 0)
+
+
 def text2(t, reg, check):
     m = bytearray(LOGICAL)
     t.write(t.vdp, bytes(m))
@@ -343,6 +358,7 @@ def run(t, cdc=None):
             reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
             bus(t, p, reg, check)
             bitmaps(t, reg, check)
+            interlace(t, reg, check)
             text2(t, reg, check)
             sprites(t, p, reg, check)
             commands(t, p, reg, check)
