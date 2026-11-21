@@ -51,9 +51,10 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
 
-## v1.3.0 - unreleased
+## v1.3.0 - in beta
 
-Not released yet, and nothing in this section is downloadable. The largest F18A release since F18A
+Beta 1 is on [Releases](https://github.com/visrealm/pico9918/releases/tag/v1.3.0-beta1) as a
+pre-release, dated 2026-11-21; the final release is not out yet. The largest F18A release since F18A
 support arrived. Every display mode now runs through one shared tile pipeline instead of carrying
 its own special case, so features that existed in only some modes exist in all of them, and the
 shared path is faster than the per-mode code it replaced.
