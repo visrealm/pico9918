@@ -37,6 +37,14 @@ jobs:
       - uses: ./core/.github/actions/env
       - run: core/tools/ci.sh gpucore
 
+  v9938:
+    name: V9938 commands and sprites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./core/.github/actions/env
+      - run: core/tools/ci.sh v9938
+
   tms9918:
     name: TMS9918A personality
     runs-on: ubuntu-latest
