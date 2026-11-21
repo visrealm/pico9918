@@ -36,9 +36,12 @@
 uint8_t nextValue = 0;
 
 #if PICO9918_V9938_BASE
-/* TRAP: GPIO29 is GROMCLK on a v0.3 board, so MODE1 is only sampled from v0.4 on. MODE1
-   is active low: a host that leaves it high addresses ports 0 and 1 */
+/* TRAP: GPIO29 is GROMCLK on a v0.3 board, so MODE1 is only sampled from v0.4 on. The board
+   pulls MODE1 high for a socket that has none, a host wired like a real V9938 drives it low for
+   ports 0 and 1, so the first write after boot, which no host aims at port 2 or 3, sets the level */
 static uint32_t tmsPortMask = 0x01;
+static uint32_t tmsPortXor  = 0x02;
+static bool tmsPortLearn    = false;
 #endif
 
 /** \brief refill the read SM with the reg/status/data/pindirs word it answers reads from */
@@ -77,7 +80,13 @@ static void __not_in_flash_func(tmsWriteIrqHandler)(void)
   writeVal >>= (GPIO_MODE - GPIO_CD7) + 16;
 
 #if PICO9918_V9938_BASE
-  pico9918_write_port_impl((writeVal ^ 0x02) & tmsPortMask, dataVal);
+  if (tmsPortLearn)
+  {
+    tmsPortLearn = false;
+    tmsPortXor   = writeVal & 0x02;
+    tmsPortMask  = 0x03;
+  }
+  pico9918_write_port_impl((writeVal ^ tmsPortXor) & tmsPortMask, dataVal);
 #else
   if (writeVal & 0x01)
   {
@@ -163,7 +172,7 @@ void __in_flash_func(tmsBusInit)(void)
   if (hwVersion != HWVer_0_3)
   {
 #if PICO9918_V9938_BASE
-    tmsPortMask = 0x03;
+    tmsPortLearn = true;
 #endif
     irq_set_exclusive_handler(IO_IRQ_BANK0, gpioIrqHandler);
     gpio_set_irq_enabled(GPIO_RESET, GPIO_IRQ_EDGE_FALL, true);
