@@ -41,6 +41,9 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 
 ### Known limitations
 
+* The V9938 base needs the host to drive MODE1. The PRO has no pull on it, so selecting the V9938
+  on a machine that leaves MODE1 unconnected sends writes to the wrong ports, including the
+  configurator's. The TMS9918A base ignores MODE1.
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
 * R#18 (display adjust) is stored but has no effect.
 * Sprite mode 1 on the V9938 sets the collision flag but not the collision coordinates in S#3 to S#6.
