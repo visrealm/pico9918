@@ -10,6 +10,33 @@ What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
+## v2.0.0 - unreleased
+
+Not released yet, and nothing in this section is downloadable. A second VDP underneath the F18A: the
+board can be a Yamaha V9938 instead of a TMS9918A, selected in the configuration. The TMS9918A firmware
+image is unchanged from v1.3.0; the V9938 is a separate image.
+
+### Added
+
+* The V9938 as a selectable base, with 128 KB of VRAM (plus the 64 KB expansion RAM on the PICO9918
+  PRO), 17-bit addressing through R#14 and the planar layout of GRAPHIC6 and GRAPHIC7.
+* `GRAPHIC4` through `GRAPHIC7`, 192 or 212 lines, vertical scroll (R#23), page select, interlace
+  with even/odd pages, and page blinking.
+* `TEXT2` with blinking, and the TMS9918A modes on the V9938's wider table addresses.
+* Sprite mode 2 in `GRAPHIC3` through `GRAPHIC7`: per-line colour, eight sprites a line, the CC,
+  IC and EC bits, collision coordinates and `GRAPHIC7`'s fixed sprite colours.
+* The V9938 command engine: every command and logical operation, including the CPU transfers.
+* Palette writes through port 2 and indirect register writes through port 3, on boards whose host
+  connector carries MODE1.
+* The line interrupt on R#19, and the V9938 status registers S#0 to S#9.
+* The F18A unlock still works with the V9938 selected, so F18A software and the configurator keep
+  working.
+
+### Known limitations
+
+* Reading port 2 or 3 returns what a read of port 0 or 1 would.
+* R#18 (display adjust) is stored but has no effect.
+
 ## v1.3.0 - unreleased
 
 Not released yet, and nothing in this section is downloadable. The largest F18A release since F18A
