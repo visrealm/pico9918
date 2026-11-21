@@ -45,10 +45,11 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
   on a machine that leaves MODE1 unconnected sends writes to the wrong ports, including the
   configurator's. The TMS9918A base ignores MODE1.
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
-* R#18 (display adjust) is stored but has no effect.
+* R#18 (display adjust) moves the picture sideways but not up or down, and only on outputs with a
+  border to move into.
 * Sprite mode 1 on the V9938 sets the collision flag but not the collision coordinates in S#3 to S#6.
-* Commands complete faster than on a real V9938, so software that times them will see different
-  results.
+* Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
+  them against the raster will see small differences.
 
 ## v1.3.0 - unreleased
 
