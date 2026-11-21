@@ -461,6 +461,16 @@
                 </div>
             </div>
             <div class="form-group">
+                <label for="vdpBase">Base VDP</label>
+                <select id="vdpBase" name="vdpBase">
+                    <option value="0" selected>TMS9918A (Default)</option>
+                    <option value="1">Yamaha V9938</option>
+                </select>
+                <div class="info-box">
+                    <strong>Note:</strong> The V9938 needs the V9938 firmware. Other firmware ignores this setting.
+                </div>
+            </div>
+            <div class="form-group">
                 <label for="scanlines">CRT Scanlines</label>
                 <input type="checkbox" id="scanlines" name="scanlines">
             </div>
@@ -635,6 +645,7 @@
         const PICO9918_CONF_SCART_MODE = 11;        // 0 = PAL 576i, 1 = NTSC 480i, 2 = PAL 288p, 3 = NTSC 240p
         const PICO9918_CONF_VDP_DEVICE = 12;
         const PICO9918_CONF_DISP_DRIVER_PREF = 13;  // 0 = AUTO, 1 = force VGA, 2 = force SCART
+        const PICO9918_CONF_VDP_BASE = 15;          // 0 = TMS9918A, 1 = V9938 (V9938 firmware only)
         const PICO9918_CONF_VGA_MODE = 14;          // 0 = 480p60 (only valid value currently)
         const PICO9918_CONF_DIAG = 16;
         const PICO9918_CONF_DIAG_REGISTERS = 17;
@@ -835,6 +846,7 @@
             document.getElementById('scanlineSprites').value = '0';
             document.getElementById('clockPreset').value = '0';
             document.getElementById('vdpDevice').value = '0';
+            document.getElementById('vdpBase').value = '0';
             document.getElementById('diagRegisters').checked = false;
             document.getElementById('diagPerformance').checked = false;
             document.getElementById('diagPalette').checked = false;
@@ -876,6 +888,7 @@
                 scanlineSprites: parseInt(document.getElementById('scanlineSprites').value),
                 clockPreset: parseInt(document.getElementById('clockPreset').value),
                 vdpDevice: parseInt(document.getElementById('vdpDevice').value),
+                vdpBase: parseInt(document.getElementById('vdpBase').value),
                 diagRegisters: document.getElementById('diagRegisters').checked,
                 diagPerformance: document.getElementById('diagPerformance').checked,
                 diagPalette: document.getElementById('diagPalette').checked,
@@ -947,6 +960,10 @@
                     <span class="summary-value">${vdpName}</span>
                 </div>
                 <div class="summary-item">
+                    <span class="summary-label">Base VDP:</span>
+                    <span class="summary-value">${config.vdpBase ? 'Yamaha V9938' : 'TMS9918A'}</span>
+                </div>
+                <div class="summary-item">
                     <span class="summary-label">CRT Scanlines:</span>
                     <span class="summary-value">${config.scanlines ? 'ON' : 'OFF'}</span>
                 </div>
@@ -1010,6 +1027,7 @@
             config[PICO9918_CONF_CLOCK_PRESET_ID] = options.clockPreset & 0x03;
             config[PICO9918_CONF_SCART_MODE] = options.scartMode & 0x03;
             config[PICO9918_CONF_VDP_DEVICE] = options.vdpDevice & 0x03;
+            config[PICO9918_CONF_VDP_BASE] = options.vdpBase & 0x01;
             config[PICO9918_CONF_DISP_DRIVER_PREF] = options.dispDriverPref & 0x03;
             config[PICO9918_CONF_VGA_MODE] = options.vgaMode & 0x01;
 
