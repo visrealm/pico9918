@@ -45,6 +45,7 @@ PICO9918_CONF_FLASH_STATUS     = 6
 PICO9918_CONF_CRT_SCANLINES    = 8
 PICO9918_CONF_SCANLINE_SPRITES = 9
 PICO9918_CONF_CLOCK_PRESET_ID  = 10
+PICO9918_CONF_VDP_BASE         = 15
 
 PICO9918_CONF_DIAG             = 16
 PICO9918_CONF_DIAG_REGISTERS   = 17
@@ -79,6 +80,7 @@ def create_default_config(pico_model=PICO_MODEL_RP2040,
                          scanlines=0,
                          scanline_sprites=0,
                          clock_preset=0,
+                         vdp_base=0,
                          custom_palette=None):
     """
     Create a default configuration array (256 bytes)
@@ -99,6 +101,7 @@ def create_default_config(pico_model=PICO_MODEL_RP2040,
     config[PICO9918_CONF_CRT_SCANLINES] = scanlines & 0x01
     config[PICO9918_CONF_SCANLINE_SPRITES] = scanline_sprites & 0x03
     config[PICO9918_CONF_CLOCK_PRESET_ID] = clock_preset & 0x03
+    config[PICO9918_CONF_VDP_BASE] = vdp_base & 0x01
 
     # Set diagnostics to off
     config[PICO9918_CONF_DIAG] = 0
@@ -220,6 +223,10 @@ def main():
                        default=0,
                        help='clock preset ID (0-2, default=0)')
 
+    parser.add_argument('--v9938',
+                       action='store_true',
+                       help='start on the V9938 base (firmware built with the V9938 base only)')
+
     args = parser.parse_args()
 
     # Determine family ID and Pico model for UF2
@@ -244,7 +251,8 @@ def main():
         disp_driver=disp_driver,
         scanlines=args.scanlines,
         scanline_sprites=args.scanline_sprites,
-        clock_preset=args.clock_preset
+        clock_preset=args.clock_preset,
+        vdp_base=1 if args.v9938 else 0
     )
 
     # Generate UF2 file
@@ -257,6 +265,7 @@ def main():
     print(f"  CRT scanlines: {'ON' if args.scanlines else 'OFF'}")
     print(f"  Scanline sprites: {args.scanline_sprites}")
     print(f"  Clock preset: {args.clock_preset}")
+    print(f"  VDP base: {'V9938' if args.v9938 else 'TMS9918A'}")
     print(f"  Palette: Default TMS9918A")
 
     return 0
