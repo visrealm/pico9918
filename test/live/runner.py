@@ -39,6 +39,7 @@ import perf
 import probe
 import results
 import suite.scenes as scenes
+import v9938
 from live9918 import board_args, open_board
 from suite.stages import RUNNERS as RENDERER_RUNNERS, say, verdict
 
@@ -48,7 +49,7 @@ from suite.stages import RUNNERS as RENDERER_RUNNERS, say, verdict
 # because a dropped row is the acceptance test and an average is not - there is no
 # point pricing a build that renders the wrong thing.
 STAGES = ("hostbus", "d4", "freeze", "diag", "perf", "perf-panels",
-          "scroll", "colour", "ecm", "t80-8bpp", "dma", "tms9900", "gpu")
+          "scroll", "colour", "ecm", "t80-8bpp", "dma", "tms9900", "gpu", "v9938")
 
 # What --quick runs: the canary scenes, which drop a line before any average
 # moves, plus the properties, which are cheap and catch what a golden cannot.
@@ -64,7 +65,7 @@ TIMED = ("diag", "perf", "perf-panels")
 # Needs a second instrument as well as a board: the probe drives the host bus, and
 # without one there is nothing to drive it with. Dropped rather than failed, so a
 # desk without the fixture runs everything else without a spelling change.
-FIXTURE = ("hostbus",)
+FIXTURE = ("hostbus", "v9938")
 
 # The renderer's stages are the library's and are defined once, in
 # core/test/suite/stages/. These three are this repository's: they measure a
@@ -88,6 +89,14 @@ def stage_hostbus(t, record, args):
         print("   " + note)
 
 
+def stage_v9938(t, record, args):
+    """The V9938 base, last because it selects that base for its own duration."""
+    result = v9938.run(t, getattr(args, "probe_cdc", None))
+    record["properties"]["v9938"] = result
+    for note in result.get("notes", []) + result["failures"]:
+        print("   " + note)
+
+
 def stage_diag(t, record, args):
     names = freeze.select(args.filter, args.canaries or args.quick)
     record["freeze"]["diag"] = freeze.run(t, names, diag=True, progress=say(freeze.line))
@@ -102,7 +111,8 @@ def stage_perf_panels(t, record, args):
 
 
 RUNNERS = dict(RENDERER_RUNNERS, **{"hostbus": stage_hostbus, "diag": stage_diag,
-                                    "perf": stage_perf, "perf-panels": stage_perf_panels})
+                                    "perf": stage_perf, "perf-panels": stage_perf_panels,
+                                    "v9938": stage_v9938})
 
 
 def perf_names(args):
