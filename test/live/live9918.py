@@ -177,7 +177,7 @@ from suite.access.vdp import (CAPTURE_ROWS, PICO9918_CONFIG_BYTES, PICO9918_CONF
                  PICO9918_CONF_CLOCK_TESTED, PICO9918_CONF_SAVE_FORCED,
                  PICO9918_CONF_SAVE_TO_FLASH, PIXELS_X, REQUEST_CRC,
                  REQUEST_WINDOW, VRAM_PRAM, VRAM_REGISTERS, VRAM_STATUS,
-                 VdpAccess)
+                 LIVE_FIELDS, VdpAccess)
 
 
 class OpenOcd:
@@ -438,7 +438,7 @@ class Live(VdpAccess):
         the loop adds to the accumulator *after* the program stops, so one quiet poll
         can arrive between the two and read the time before it is there."""
         busy = (self.read(self.inst + self.off["restart"], 1)[0]
-                or self.read(self.vdp + VRAM_STATUS + 2, 1)[0] & 0x80)
+                or self.read(self.at(VRAM_STATUS + 2), 1)[0] & 0x80)
         self._gpuQuiet = 0 if busy else self._gpuQuiet + 1
         if self._gpuQuiet < 2:
             return None
@@ -695,7 +695,7 @@ def struct_offsets(elf):
     because gdb numbers only the prints that succeed."""
     addr = "&((%s)0)->%s"
     size = "sizeof(((%s)0)->%s)"
-    fields = [(f, "struct pico9918_s *", f, addr) for f in TMS_FIELDS]
+    fields = [(f, "struct pico9918_s *", f, addr) for f in TMS_FIELDS + LIVE_FIELDS]
     fields += [("capture." + f, "LiveTestCapture *", f, addr) for f in CAPTURE_FIELDS]
     fields += [("capture." + f + ".size", "LiveTestCapture *", f, size) for f in CAPTURE_SIZES]
     args = [GDB, "-batch", "-nx", elf]

@@ -50,7 +50,7 @@ def main():
         block[4:20] = bytes(range(0x40, 0x50))
         t.vram(0x0000, bytes(block))
 
-        before = t.read(t.vdp + VRAM_STATUS + SR_GPU, 1)[0]
+        before = t.read(t.at(VRAM_STATUS + SR_GPU), 1)[0]
 
         # b7=0 read, b6=0 program data, b5-0 = the VRAM page holding the block.
         t.reg(REG_FLASH_CONTROL, 0x00)
@@ -58,7 +58,7 @@ def main():
         # This rig writes the register FILE, so pico9918_write_reg never runs and
         # nothing arms the request. Arm it exactly as that path does - the pending
         # flag and the busy bit - which is the only way to reach the flash code here.
-        t.write(t.vdp + VRAM_STATUS + SR_GPU, bytes([0x80]))
+        t.write(t.at(VRAM_STATUS + SR_GPU), bytes([0x80]))
         t.write(t.inst + t.off["flash"], bytes([1]))
 
         # core 0's GPU loop picks it up; a program-data read is a flash search, not an erase
@@ -68,9 +68,9 @@ def main():
                 break
             time.sleep(0.05)
 
-        after = t.read(t.vdp + VRAM_STATUS + SR_GPU, 1)[0]
+        after = t.read(t.at(VRAM_STATUS + SR_GPU), 1)[0]
         pending = t.read(t.inst + t.off["flash"], 1)[0]
-        gpuctl = t.read(t.vdp + VRAM_REGISTERS + 56, 1)[0]
+        gpuctl = t.read(t.at(VRAM_REGISTERS + 56), 1)[0]
         blockid = int.from_bytes(t.read(t.vdp + 0, 4), "little")
 
         print("SR2 before        0x%02x" % before)
@@ -100,7 +100,7 @@ def main():
             saved = t.read(cb, 8)
             t.write(cb, bytes(8))
             t.reg(REG_FLASH_CONTROL, 0x00)
-            t.write(t.vdp + VRAM_STATUS + SR_GPU, bytes([0x80]))
+            t.write(t.at(VRAM_STATUS + SR_GPU), bytes([0x80]))
             t.write(t.inst + t.off["flash"], bytes([1]))
 
             deadline = time.time() + 5.0
@@ -109,7 +109,7 @@ def main():
                     break
                 time.sleep(0.05)
 
-            nocb = t.read(t.vdp + VRAM_STATUS + SR_GPU, 1)[0]
+            nocb = t.read(t.at(VRAM_STATUS + SR_GPU), 1)[0]
             nopend = t.read(t.inst + t.off["flash"], 1)[0]
             t.write(cb, saved)
 
@@ -127,7 +127,7 @@ def main():
                            % RESULT[(nocb >> 2) & 7])
 
         t.vram(0x0000, held)
-        t.write(t.vdp + VRAM_STATUS + SR_GPU, bytes([before]))
+        t.write(t.at(VRAM_STATUS + SR_GPU), bytes([before]))
 
         if bad:
             for b in bad:
