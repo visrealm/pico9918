@@ -39,6 +39,7 @@ import perf
 import probe
 import results
 import suite.scenes as scenes
+import gdemo
 import v9938
 from live9918 import board_args, open_board
 from suite.stages import RUNNERS as RENDERER_RUNNERS, say, verdict
@@ -49,7 +50,7 @@ from suite.stages import RUNNERS as RENDERER_RUNNERS, say, verdict
 # because a dropped row is the acceptance test and an average is not - there is no
 # point pricing a build that renders the wrong thing.
 STAGES = ("hostbus", "d4", "freeze", "diag", "perf", "perf-panels",
-          "scroll", "colour", "ecm", "t80-8bpp", "dma", "tms9900", "gpu", "v9938")
+          "scroll", "colour", "ecm", "t80-8bpp", "dma", "tms9900", "gpu", "v9938", "gdemo")
 
 # What --quick runs: the canary scenes, which drop a line before any average
 # moves, plus the properties, which are cheap and catch what a golden cannot.
@@ -65,7 +66,7 @@ TIMED = ("diag", "perf", "perf-panels")
 # Needs a second instrument as well as a board: the probe drives the host bus, and
 # without one there is nothing to drive it with. Dropped rather than failed, so a
 # desk without the fixture runs everything else without a spelling change.
-FIXTURE = ("hostbus", "v9938")
+FIXTURE = ("hostbus", "v9938", "gdemo")
 
 # The renderer's stages are the library's and are defined once, in
 # core/test/suite/stages/. These three are this repository's: they measure a
@@ -97,6 +98,14 @@ def stage_v9938(t, record, args):
         print("   " + note)
 
 
+def stage_gdemo(t, record, args):
+    """The 1988 TIM/AVPC V9938 graphics demo's VDP traffic, replayed through the probe."""
+    result = gdemo.run(t, getattr(args, "probe_cdc", None))
+    record["properties"]["gdemo"] = result
+    for note in result.get("notes", []) + result["failures"]:
+        print("   " + note)
+
+
 def stage_diag(t, record, args):
     names = freeze.select(args.filter, args.canaries or args.quick)
     record["freeze"]["diag"] = freeze.run(t, names, diag=True, progress=say(freeze.line))
@@ -112,7 +121,7 @@ def stage_perf_panels(t, record, args):
 
 RUNNERS = dict(RENDERER_RUNNERS, **{"hostbus": stage_hostbus, "diag": stage_diag,
                                     "perf": stage_perf, "perf-panels": stage_perf_panels,
-                                    "v9938": stage_v9938})
+                                    "v9938": stage_v9938, "gdemo": stage_gdemo})
 
 
 def perf_names(args):
