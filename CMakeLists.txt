@@ -51,13 +51,18 @@ endif()
 # PICO9918 Version Information
 # Each default is applied only if not already set (e.g. by pico9918_config.cmake).
 if(NOT DEFINED PICO9918_MAJOR_VER)
-    set(PICO9918_MAJOR_VER 1)
+    set(PICO9918_MAJOR_VER 2)
 endif()
 if(NOT DEFINED PICO9918_MINOR_VER)
-    set(PICO9918_MINOR_VER 3)
+    set(PICO9918_MINOR_VER 0)
 endif()
 if(NOT DEFINED PICO9918_PATCH_VER)
     set(PICO9918_PATCH_VER 0)
+endif()
+# The stage this branch is heading for, emptied for the final release. A tagged CI build passes
+# its own, so this is what an untagged build reports.
+if(NOT DEFINED PICO9918_PRERELEASE)
+    set(PICO9918_PRERELEASE "alpha1")
 endif()
 # Optional artifact suffix (e.g. "a1", "alpha1", "rc2"). When non-empty, this
 # overrides the git branch name in generated artifact filenames. Setting it to an
