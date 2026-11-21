@@ -36,9 +36,9 @@
 uint8_t nextValue = 0;
 
 #if PICO9918_V9938_BASE
-/* TRAP: GPIO29 is GROMCLK on a v0.3 board, so MODE1 is only sampled from v0.4 on. The board
-   pulls MODE1 high for a socket that has none, a host wired like a real V9938 drives it low for
-   ports 0 and 1, so the first write after boot, which no host aims at port 2 or 3, sets the level */
+/* TRAP: GPIO29 is GROMCLK on a v0.3 board, so MODE1 is only sampled from v0.4 on. Boards pull
+   an unconnected MODE1 high or low, so the level of the first write after boot, which no host
+   aims at port 2 or 3, is the one that addresses ports 0 and 1 */
 static uint32_t tmsPortMask = 0x01;
 static uint32_t tmsPortXor  = 0x02;
 static bool tmsPortLearn    = false;
