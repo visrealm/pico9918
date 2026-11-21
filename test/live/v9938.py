@@ -74,6 +74,10 @@ def bus(t, p, reg, check):
     vram = lambda a, n=1: t.read(t.vdp + a, n)
     regs = lambda: t.read(t.at(0x6000), 64)
 
+    for r, v in enumerate((0x00, 0x20, 0xF0, 0x0E, 0xF9, 0x86, 0xF8, 0xF7)):
+        reg(r, v)
+    check("TI console registers decode at TMS9918A widths", list(regs()[2:7]) == [0x00, 0x0E, 0x01, 0x06, 0x00])
+
     reg(1, 0x00)
     reg(0, 0x00)
     reg(14, 1)
