@@ -55,6 +55,9 @@ shared path is faster than the per-mode code it replaced.
 * The host bus interface sustains faster back-to-back reads: a scanline with nothing new to display
   no longer holds the bus off.
 * The configurator ROM is sized to the firmware it carries rather than fixed at 256 KB.
+* The configurator's Output menu is now Video, and CRT scanlines and Scanline sprites moved into it.
+* Saving a change to the output driver, VGA mode or SCART mode now says a reboot is required, as a
+  clock change already did.
 
 ### Fixed
 

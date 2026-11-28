@@ -22,7 +22,7 @@ CONST MENU_ID_INFO     = 1
 CONST MENU_ID_DIAG     = 2
 CONST MENU_ID_PALETTE  = 3
 CONST MENU_ID_FIRMWARE = 4
-CONST MENU_ID_OUTPUT   = 5
+CONST MENU_ID_VIDEO    = 5
 
 ' Pico9918Options index, name[16], values index, num values,help[32]
 CONST CONF_COUNT      = 160 ' number of primary config options
@@ -54,7 +54,7 @@ CONST CONF_MENU_SAVE        = 250
 CONST CONF_MENU_FIRMWARE    = 249
 CONST CONF_MENU_OK          = 248
 CONST CONF_MENU_CANCEL      = 247
-CONST CONF_MENU_OUTPUT      = 246
+CONST CONF_MENU_VIDEO       = 246
 
 DEF FN MENU_DATA(I, C) = configMenuData((I) * CONF_STRUCT_LEN + (C))
 DEF FN SET_MENU(I) = g_currentMenu = I
@@ -79,7 +79,7 @@ INCLUDE "menu-main.bas"
 INCLUDE "menu-firmware.bas"
 INCLUDE "menu-info.bas"
 INCLUDE "menu-diag.bas"
-INCLUDE "menu-output.bas"
+INCLUDE "menu-video.bas"
 INCLUDE "menu-confirm.bas"
     ' =========================================================================
     ' PROGRAM ENTRY
@@ -90,7 +90,7 @@ main: PROCEDURE
     g_currentMenuIndex = 0                  ' current menu index
     g_paletteDirty = FALSE
     g_diagDirty = FALSE
-    g_outputDirty = FALSE
+    g_videoDirty = FALSE
     g_resetPending = FALSE
 
     ' setup the screen
@@ -228,7 +228,7 @@ main: PROCEDURE
         VDP_REG(24) = $11
         
         WHILE 1
-            ON g_currentMenu GOSUB mainMenu, deviceInfoMenu, diagMenu, paletteMenu, firmwareMenu, outputMenu
+            ON g_currentMenu GOSUB mainMenu, deviceInfoMenu, diagMenu, paletteMenu, firmwareMenu, videoMenu
             VDP_DISABLE_INT
             GOSUB clearScreen
         WEND

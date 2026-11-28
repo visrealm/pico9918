@@ -31,7 +31,7 @@ resetOptions: PROCEDURE
         IF tempConfigValues(I) <> savedConfigValues(I) THEN g_diagDirty = TRUE
     NEXT I
 
-    GOSUB recomputeOutputDirty
+    GOSUB recomputeVideoDirty
 
     FOR I = 0 TO CONF_COUNT - 1
         VDP_CONFIG(I) = tempConfigValues(I)
@@ -41,6 +41,15 @@ resetOptions: PROCEDURE
     GOSUB renderMainMenu
     VDP_ENABLE_INT
     END
+
+' Settings that only take effect after a reboot. To add a field, append here
+' and bump REBOOT_FIELD_COUNT.
+CONST REBOOT_FIELD_COUNT = 4
+rebootFields:
+    DATA BYTE PICO9918_CONF_CLOCK_PRESET_ID
+    DATA BYTE PICO9918_CONF_DISP_DRIVER_PREF
+    DATA BYTE PICO9918_CONF_VGA_MODE
+    DATA BYTE PICO9918_CONF_SCART_MODE
 
 ' -----------------------------------------------------------------------------
 ' save the current config to PICO9918 flash
@@ -56,7 +65,11 @@ saveOptions: PROCEDURE
         VDP_CONFIG(PICO9918_CONF_SAVE_TO_FLASH) = 1
     END IF
 
-    clockChanged = savedConfigValues(PICO9918_CONF_CLOCK_PRESET_ID) <> tempConfigValues(PICO9918_CONF_CLOCK_PRESET_ID)
+    rebootNeeded = FALSE
+    FOR I = 0 TO REBOOT_FIELD_COUNT - 1
+        rebootFieldIdx = rebootFields(I)
+        IF savedConfigValues(rebootFieldIdx) <> tempConfigValues(rebootFieldIdx) THEN rebootNeeded = TRUE
+    NEXT I
 
     ' update device values again
     FOR I = 0 TO CONF_COUNT - 1
@@ -65,7 +78,7 @@ saveOptions: PROCEDURE
 
     g_paletteDirty = FALSE
     g_diagDirty = FALSE
-    g_outputDirty = FALSE
+    g_videoDirty = FALSE
 
     GOSUB renderMainMenu
 
