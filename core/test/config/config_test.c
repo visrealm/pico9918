@@ -214,6 +214,26 @@ int main(void)
           config[PICO9918_CONF_SW_PRERELEASE]);
   }
 
+  /* 10. residue in a byte claimed since the block was stored is defaulted by migration, and
+         is not junk that resets every setting the user made */
+  {
+    storedAt(config, 1, 2, 0);
+    config[PICO9918_CONF_VDP_BASE]      = 0xff;
+    config[PICO9918_CONF_CRT_SCANLINES] = 1;
+
+    check("residue upgrade reports no change", 1, pico9918_config_validate(config, HW_V1_X));
+    check("residue upgrade reset the block", 1, config[PICO9918_CONF_CRT_SCANLINES]);
+    check("residue upgrade left the residue", base->defaultValue, config[PICO9918_CONF_VDP_BASE]);
+
+    pico9918_config_defaults(config);
+    pico9918_config_prepare_save(config, HW_V1_X);
+    config[PICO9918_CONF_VDP_BASE]      = 0xff;
+    config[PICO9918_CONF_CRT_SCANLINES] = 1;
+
+    check("current out-of-range block kept", 1, pico9918_config_validate(config, HW_V1_X));
+    check("current out-of-range block not reset", 0, config[PICO9918_CONF_CRT_SCANLINES]);
+  }
+
   printf("%s: config validation, defaults and migration, %d failure(s)\n",
          failures ? "FAIL" : "PASS", failures);
   return failures != 0;
