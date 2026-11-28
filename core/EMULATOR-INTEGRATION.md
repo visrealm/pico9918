@@ -498,9 +498,10 @@ deliberate: it is compared against the field table that decides which settings a
 upgrade re-defaults, and a caller naming a different version leaves the fields added
 since at whatever the stored block held.
 
-Validation stamps all four bytes, clears stored command bytes, resets a foreign or
-damaged block, and defaults fields introduced after its stored version. Its return means
-the resulting bytes ought to be persisted.
+Validation stamps all four bytes, clears stored command bytes, resets an uninitialised
+block, and defaults any field introduced after its stored version or holding a value this
+build does not define. A block saved by a later firmware keeps every setting this one
+understands. Its return means the resulting bytes ought to be persisted.
 
 `pico9918_config_apply_now(vdp, true)` seeds R50, R30, the first sixteen palette entries
 and the render base where the selected personality has the PICO9918 config feature. It

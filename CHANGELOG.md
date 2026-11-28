@@ -61,6 +61,9 @@ shared path is faster than the per-mode code it replaced.
 
 ### Fixed
 
+* A stored setting holding a value the firmware does not recognise, whether stray data or a value
+  saved by a later firmware, is reset on its own rather than resetting every setting. Downgrading
+  from a later firmware keeps every setting this one understands.
 * The backdrop and 40-column text take the tile palette select.
 * A locked device masks a register write above R7 to three bits and aliases it onto R0-R7, the way
   a TMS9918A does, instead of ignoring it. Writes are still ignored where R0 bit 2 (M4) is set,
