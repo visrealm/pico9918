@@ -86,18 +86,6 @@ static uint8_t configPicoModel(uint8_t hwVersion)
   return hwVersion >= 0x20 ? PICO9918_MODEL_RP2350 : PICO9918_MODEL_RP2040;
 }
 
-static bool configOutOfRange(const uint8_t* config, uint16_t storedVer)
-{
-  for (size_t i = 0; i < pico9918_config_field_count; ++i)
-  {
-    const pico9918_config_field_t* f = &pico9918_config_fields[i];
-
-    /* TRAP: a field newer than the block holds residue migration will default, not junk */
-    if (f->introducedIn <= storedVer && config[f->offset] > f->max) return true;
-  }
-  return false;
-}
-
 void pico9918_config_defaults(uint8_t config[PICO9918_CONFIG_BYTES])
 {
   memset(config, 0, PICO9918_CONFIG_BYTES);
@@ -117,26 +105,31 @@ void pico9918_config_defaults(uint8_t config[PICO9918_CONFIG_BYTES])
 }
 
 
-// apply defaults only for fields introduced after storedVer
-static void migrateNewFields(uint8_t* config, uint16_t storedVer)
+/* defaults each field newer than the block, and each holding a value this build does not define */
+static bool settleFields(uint8_t* config, uint16_t storedVer)
 {
+  bool changed = false;
+
   for (size_t i = 0; i < pico9918_config_field_count; ++i)
   {
-    if (pico9918_config_fields[i].introducedIn > storedVer)
+    const pico9918_config_field_t* f = &pico9918_config_fields[i];
+
+    if (f->introducedIn > storedVer || config[f->offset] > f->max)
     {
-      config[pico9918_config_fields[i].offset] = pico9918_config_fields[i].defaultValue;
+      changed |= config[f->offset] != f->defaultValue;
+      config[f->offset] = f->defaultValue;
     }
   }
+  return changed;
 }
 
-bool pico9918_config_validate(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t hwVersion)
+bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t hwVersion)
 {
   const uint8_t picoModel = configPicoModel(hwVersion);
   uint16_t storedVer      = configStoredVersion(config);
 
   if (config[PICO9918_CONF_PALETTE_IDX_0] != 0x00 ||
-      (config[PICO9918_CONF_PALETTE_IDX_0 + 2] & 0xf0) != 0xf0 || // not initialised
-      configOutOfRange(config, storedVer))
+      (config[PICO9918_CONF_PALETTE_IDX_0 + 2] & 0xf0) != 0xf0) // not initialised
   {
     pico9918_config_defaults(config);
 
@@ -157,9 +150,7 @@ bool pico9918_config_validate(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t hwV
   config[PICO9918_CONF_PENDING_CONFIRM] = 0;
   config[PICO9918_CONF_SAVE_TO_FLASH]   = 0;
 
-  if (storedVer == CONFIG_RUNNING_VERSION) return false;
-
-  migrateNewFields(config, storedVer);
+  if (!settleFields(config, storedVer) && storedVer == CONFIG_RUNNING_VERSION) return false;
 
   config[PICO9918_CONF_SW_VERSION]       = PICO9918_BUILD_SW_VERSION;
   config[PICO9918_CONF_SW_PATCH_VERSION] = PICO9918_BUILD_SW_PATCH;

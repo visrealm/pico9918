@@ -141,15 +141,25 @@ int main(void)
     check("tier toggle left the revision", HW_V1_X, config[PICO9918_CONF_HW_VERSION]);
   }
 
-  /* 6. junk is still junk: the marker and the range checks are what reset a block */
+  /* 6. the marker resets a block; an out-of-range field resets only itself, and is saved */
   {
     pico9918_config_defaults(config);
     pico9918_config_prepare_save(config, HW_V1_X);
     config[PICO9918_CONF_CRT_SCANLINES] = 1;
     config[PICO9918_CONF_SCANLINE_SPRITES] = 0xff;
 
-    check("out-of-range block kept", 1, pico9918_config_validate(config, HW_V1_X));
-    check("out-of-range block not reset", 0, config[PICO9918_CONF_CRT_SCANLINES]);
+    check("out-of-range field not saved", 1, pico9918_config_validate(config, HW_V1_X));
+    check("out-of-range field kept", 0, config[PICO9918_CONF_SCANLINE_SPRITES]);
+    check("out-of-range field reset the block", 1, config[PICO9918_CONF_CRT_SCANLINES]);
+    check("out-of-range field saved twice", 0, pico9918_config_validate(config, HW_V1_X));
+
+    storedAt(config, 9, 9, 9);
+    config[PICO9918_CONF_CRT_SCANLINES] = 1;
+    config[PICO9918_CONF_VDP_BASE]      = 0x05;
+
+    check("downgrade reports no change", 1, pico9918_config_validate(config, HW_V1_X));
+    check("downgrade kept a value this build lacks", base->defaultValue, config[PICO9918_CONF_VDP_BASE]);
+    check("downgrade lost a setting this build has", 1, config[PICO9918_CONF_CRT_SCANLINES]);
 
     pico9918_config_defaults(config);
     pico9918_config_prepare_save(config, HW_V1_X);
@@ -230,8 +240,9 @@ int main(void)
     config[PICO9918_CONF_VDP_BASE]      = 0xff;
     config[PICO9918_CONF_CRT_SCANLINES] = 1;
 
-    check("current out-of-range block kept", 1, pico9918_config_validate(config, HW_V1_X));
-    check("current out-of-range block not reset", 0, config[PICO9918_CONF_CRT_SCANLINES]);
+    check("current out-of-range field not saved", 1, pico9918_config_validate(config, HW_V1_X));
+    check("current out-of-range field reset the block", 1, config[PICO9918_CONF_CRT_SCANLINES]);
+    check("current out-of-range field kept", base->defaultValue, config[PICO9918_CONF_VDP_BASE]);
   }
 
   printf("%s: config validation, defaults and migration, %d failure(s)\n",
