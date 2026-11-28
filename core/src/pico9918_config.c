@@ -84,11 +84,14 @@ static uint8_t configPicoModel(uint8_t hwVersion)
   return hwVersion >= 0x20 ? PICO9918_MODEL_RP2350 : PICO9918_MODEL_RP2040;
 }
 
-static bool configOutOfRange(const uint8_t* config)
+static bool configOutOfRange(const uint8_t* config, uint16_t storedVer)
 {
   for (size_t i = 0; i < pico9918_config_field_count; ++i)
   {
-    if (config[pico9918_config_fields[i].offset] > pico9918_config_fields[i].max) return true;
+    const pico9918_config_field_t* f = &pico9918_config_fields[i];
+
+    /* TRAP: a field newer than the block holds residue migration will default, not junk */
+    if (f->introducedIn <= storedVer && config[f->offset] > f->max) return true;
   }
   return false;
 }
@@ -131,7 +134,7 @@ bool pico9918_config_validate(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t hwV
 
   if (config[PICO9918_CONF_PALETTE_IDX_0] != 0x00 ||
       (config[PICO9918_CONF_PALETTE_IDX_0 + 2] & 0xf0) != 0xf0 || // not initialised
-      configOutOfRange(config))
+      configOutOfRange(config, storedVer))
   {
     pico9918_config_defaults(config);
 
