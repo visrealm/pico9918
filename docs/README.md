@@ -71,6 +71,6 @@ To re-connect a cut jumper, apply a small solder blob onto the pad.
 
 One side of the PICO9918 v1.x includes 10 holes, but shipped units come with a 9-pin header installed. The unpopulated hole is reserved for the **MDE1** (Mode 1) pin.
 
-MDE1 is not currently used by the firmware but is included on the board for future expansion - for example, to support V9938 and other enhanced VDP variants which make use of this pin.
+MDE1 is only used by the V9938 firmware image, with the V9938 base selected. It is the V9938's second port-select line, which the palette and indirect register ports need, and the TI-99/4A and MSX configurators test it before turning those ports on. Every other function of the PICO9918 ignores it. A 10k resistor from MDE1 to the GND pin beside it keeps it low when nothing is connected.
 
 ---
