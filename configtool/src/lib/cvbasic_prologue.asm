@@ -376,6 +376,16 @@ RDVRM:
         in a,(VDPR)
         ret
 
+    if MSX
+; Write to V9938 port n - HL = n * 256 + value (visrealm)
+WRTVDPP:
+    ld a,h
+    add a,VDP
+    ld c,a
+    out (c),l
+    ret
+    endif
+
 ; Read the status register from VDP - data returned in a (visrealm)
 RDVST:
     in a,(VDPR+1)

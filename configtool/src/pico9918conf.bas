@@ -14,10 +14,7 @@
 ' Other implementations have 16kB banks.
 
 
-#if NO_UPGRADE
-    CONST BANK_SIZE = 0
-    #INFO "No firmware upgrade"
-#elif NABU
+#if NABU
     CONST BANK_SIZE = 0
     #INFO "No banking / No firmware upgrade"
 #elif CREATIVISION
@@ -30,10 +27,19 @@
     CONST BANK_SIZE = 8
     CONST TI994A_BANKED = 1
     #INFO "TI-99/4A - 8KB BANK SIZE"
+#elif NO_UPGRADE
+    CONST BANK_SIZE = 0
+    #INFO "No firmware upgrade"
 #else
     CONST BANK_SIZE = 16
     CONST BANKED_16K = 1
     #INFO "Other - 16KB BANK SIZE"
+#endif
+
+#if NO_UPGRADE
+    CONST HAS_FIRMWARE = 0
+#else
+    CONST HAS_FIRMWARE = BANK_SIZE
 #endif
 
 #if CREATIVISION
@@ -49,7 +55,7 @@
     INCLUDE "firmware_16k.h.bas"
 #endif
 
-#if BANK_SIZE
+#if HAS_FIRMWARE
     CONST BANKED_COMBINED = FIRMWARE_COMBINED
 #else
     CONST BANKED_COMBINED = 0

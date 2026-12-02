@@ -54,19 +54,23 @@ CONST OPT_OFFSET_VDP_BASE   = OPT_OFFSET_SCART_MODE + OPT_COUNT_SCART_MODE
 ' -----------------------------------------------------------------------------
 configMenuData:
     ' Main menu - MENU_OFFSET_MAIN, MENU_COUNT_MAIN (+1 trailing empty row)
+#if V9938_PROBE
     DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, "VDP to emulate (requires reboot)"
+#else
+    DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, "V9938L = limited on this device "
+#endif
     DATA BYTE PICO9918_CONF_CLOCK_PRESET_ID,  "Clock frequency ", OPT_OFFSET_CLOCK,   OPT_COUNT_CLOCK,   "  MCU clock  (requires reboot)  "
     DATA BYTE CONF_MENU_VIDEO,       "Video        >>>", 0,                  0,                 "Video output and display options"
     DATA BYTE CONF_MENU_DIAG,        "Diagnostics  >>>", 0,                  0,                 "   Manage diagnostics options   "
     DATA BYTE CONF_MENU_PALETTE,     "Palette      >>>", 0,                  0,                 "     Change default palette     "
     DATA BYTE CONF_MENU_INFO,        "Device info. >>>", 0,                  0,                 "    View device information     "
-#if BANK_SIZE
+#if HAS_FIRMWARE
     DATA BYTE CONF_MENU_FIRMWARE,    "Firmware     >>>", 0,                  0,                 "        Update firmware         "
 #endif
     DATA BYTE CONF_MENU_RESET,       "Reset defaults  ", 0,                  0,                 " Reset to default configuration "
     DATA BYTE CONF_MENU_SAVE,        "Save settings   ", 0,                  0,                 " Save configuration to PICO9918 "
     DATA BYTE CONF_MENU_EMPTY,       "                ", 0,                  0,                 "                                "
-#if NOT BANK_SIZE
+#if NOT HAS_FIRMWARE
     DATA BYTE CONF_MENU_EMPTY,       "                ", 0,                  0,                 "                                "
 #endif
 
@@ -138,4 +142,8 @@ configMenuOptionValueData:
 
     ' Base VDP - OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE  (matches PICO9918_CONF_VDP_BASE: 0=TMS9918A, 1=V9938)
     DATA BYTE "9918A "
+#if V9938_PROBE
     DATA BYTE "V9938 "
+#else
+    DATA BYTE "V9938L"
+#endif

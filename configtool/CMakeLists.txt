@@ -35,9 +35,13 @@ else()
 endif()
 
 # Custom function to convert UF2 to CVBasic data
-# Also emits a banksel_<prefix>.bas with thunks sized to the firmware.
+# Also emits a banksel_<prefix>.bas with thunks sized to the firmware, or to banks 0..N given N.
 function(convert_uf2_to_cvbasic BANK_SIZE OUTPUT_PREFIX)
     set(OUTPUT_DIR "${CMAKE_BINARY_DIR}/intermediate")
+    set(BANKSEL_MAX_BANK_ARGS)
+    if(ARGC GREATER 2)
+        set(BANKSEL_MAX_BANK_ARGS --banksel-max-bank ${ARGV2})
+    endif()
     add_custom_command(
         OUTPUT "${OUTPUT_DIR}/${OUTPUT_PREFIX}.h.bas"
                "${OUTPUT_DIR}/${OUTPUT_PREFIX}.bas"
@@ -46,6 +50,7 @@ function(convert_uf2_to_cvbasic BANK_SIZE OUTPUT_PREFIX)
                 -b ${BANK_SIZE}
                 -o "${OUTPUT_DIR}/${OUTPUT_PREFIX}"
                 --banksel "${OUTPUT_DIR}/banksel_${OUTPUT_PREFIX}.bas"
+                ${BANKSEL_MAX_BANK_ARGS}
                 "--prerelease=${PICO9918_PRERELEASE}"
                 "${FIRMWARE_PATH}"
         DEPENDS "${CMAKE_SOURCE_DIR}/configtool/tools/uf2cvb.py" "${FIRMWARE_PATH}"
@@ -56,6 +61,7 @@ endfunction()
 
 # Generate firmware data files
 convert_uf2_to_cvbasic(8 "firmware_8k")
+convert_uf2_to_cvbasic(8 "firmware_8k_lite" 1)
 convert_uf2_to_cvbasic(16 "firmware_16k")
 convert_uf2_to_cvbasic(0 "firmware")
 
@@ -97,10 +103,12 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
         "${CMAKE_SOURCE_DIR}/configtool/tools/*.py"
     )
 
-    # Pick the banksel.bas that matches this target's bank size. The
-    # NO_UPGRADE / NABU / CreatiVision / SG1000 targets don't use banking,
-    # so they get the no-banking shim (banksel_firmware.bas).
-    if("${PLATFORM_FLAG}" STREQUAL "--ti994a" AND NOT "${DEFINES}" MATCHES "NO_UPGRADE")
+    # Pick the banksel.bas that matches this target's bank size. The TI-99 Lite keeps
+    # two banks with no firmware payload. The other NO_UPGRADE targets and NABU /
+    # CreatiVision / SG1000 don't use banking, so they get the no-banking shim.
+    if("${PLATFORM_FLAG}" STREQUAL "--ti994a" AND "${DEFINES}" MATCHES "NO_UPGRADE")
+        set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware_8k_lite.bas")
+    elseif("${PLATFORM_FLAG}" STREQUAL "--ti994a")
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware_8k.bas")
     elseif("${DEFINES}" MATCHES "NO_UPGRADE" OR "${PLATFORM_FLAG}" STREQUAL "--nabu" OR "${PLATFORM_FLAG}" STREQUAL "--creativision" OR "${PLATFORM_FLAG}" STREQUAL "--sg1000")
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware.bas")
@@ -157,21 +165,12 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
         if(XAS99_SCRIPT)
             # XAS99 generates files based on the assembly filename, not the target name
             get_filename_component(ASM_NAME "${ASM_OUTPUT}" NAME_WLE)
-            # Banked builds: XAS99 suffix width depends on bank count (_b0 for <=10, _b00 for >10)
-            # Unbanked (lite/NO_UPGRADE) builds produce a flat .bin
+            # XAS99 suffix width depends on bank count (_b0 for <=10, _b00 for >10)
             _ensure_xas99_bank_resolver()
-            if("${DEFINES}" MATCHES "NO_UPGRADE")
-                set(XAS99_BIN_SUFFIX ".bin")
-                set(XAS99_LINK_CMD ${PYTHON} "${LINKTICART_SCRIPT}"
-                        "${ASM_DIR}/${ASM_NAME}${XAS99_BIN_SUFFIX}"
-                        "${DIST_DIR}/${ROM_OUTPUT}"
-                        "PICO9918 V${FRIENDLYVER}")
-            else()
-                set(XAS99_LINK_CMD ${PYTHON} "${XAS99_RESOLVE_AND_LINK}"
-                        "${ASM_DIR}/${ASM_NAME}" "${LINKTICART_SCRIPT}"
-                        "${DIST_DIR}/${ROM_OUTPUT}"
-                        "PICO9918 V${FRIENDLYVER}")
-            endif()
+            set(XAS99_LINK_CMD ${PYTHON} "${XAS99_RESOLVE_AND_LINK}"
+                    "${ASM_DIR}/${ASM_NAME}" "${LINKTICART_SCRIPT}"
+                    "${DIST_DIR}/${ROM_OUTPUT}"
+                    "PICO9918 V${FRIENDLYVER}")
             add_custom_command(
                 OUTPUT "${DIST_DIR}/${ROM_OUTPUT}"
                 COMMAND ${PYTHON} "${XAS99_SCRIPT}" -b -R "${ASM_DIR}/${ASM_OUTPUT}"
@@ -211,14 +210,14 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
 endfunction()
 
 # Define all platform targets
-add_cvbasic_target(ti99 "--ti994a" "" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99.a99" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_8.bin" "TI-99/4A")
-add_cvbasic_target(ti99_lite "--ti994a" "-DNO_UPGRADE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_lite.a99" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_8_lite.bin" "TI-99/4A Lite")
+add_cvbasic_target(ti99 "--ti994a" "-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99.a99" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_8.bin" "TI-99/4A")
+add_cvbasic_target(ti99_lite "--ti994a" "-DNO_UPGRADE=1;-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_lite.a99" "pico9918conf-${VERSION_WITH_OUTPUT}_ti99_8_lite.bin" "TI-99/4A Lite")
 add_cvbasic_target(coleco "" "" "pico9918conf-${VERSION_WITH_OUTPUT}_cv.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_cv.rom" "ColecoVision")
 add_cvbasic_target(coleco_lite "" "-DNO_UPGRADE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_cv_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_cv_lite.rom" "ColecoVision Lite")
-add_cvbasic_target(msx_asc16 "--msx" "" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16.rom" "MSX ASCII16")
-add_cvbasic_target(msx_asc16_lite "--msx" "-DNO_UPGRADE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16_lite.rom" "MSX ASCII16 Lite")
-add_cvbasic_target(msx_konami "--msx" "-konami" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami.rom" "MSX Konami")
-add_cvbasic_target(msx_konami_lite "--msx" "-konami;-DNO_UPGRADE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami_lite.rom" "MSX Konami Lite")
+add_cvbasic_target(msx_asc16 "--msx" "-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16.rom" "MSX ASCII16")
+add_cvbasic_target(msx_asc16_lite "--msx" "-DNO_UPGRADE=1;-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_asc16_lite.rom" "MSX ASCII16 Lite")
+add_cvbasic_target(msx_konami "--msx" "-konami;-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami.rom" "MSX Konami")
+add_cvbasic_target(msx_konami_lite "--msx" "-konami;-DNO_UPGRADE=1;-DV9938_PROBE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_msx_konami_lite.rom" "MSX Konami Lite")
 add_cvbasic_target(nabu "--nabu" "" "pico9918conf-${VERSION_WITH_OUTPUT}_nabu.asm" "pico9918conf-${VERSION_WITH_OUTPUT}.nabu" "NABU")
 add_cvbasic_target(creativision "--creativision" "-rom16" "pico9918conf-${VERSION_WITH_OUTPUT}_crv.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_crv.bin" "CreatiVision")
 add_cvbasic_target(sg1000 "--sg1000" "" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000.sg" "SG-1000/SC-3000")

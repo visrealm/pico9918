@@ -112,6 +112,7 @@ def main() -> int:
     parser.add_argument('-b', '--banksize', help='bank size (0, 8 or 16)', default=8, type=int, choices=[0,8,16])
     parser.add_argument('-o', '--outfile', help='output file - defaults to base input file name with .bas extension', default='firmware')
     parser.add_argument('--banksel', help='also write a banksel.bas with thunks sized for this firmware', default=None)
+    parser.add_argument('--banksel-max-bank', help='size the banksel for banks 0..N instead of the firmware payload (a build with no payload)', default=None, type=int)
     parser.add_argument('--prerelease', help='the firmware\'s pre-release stage (alphaN, betaN or rcN), empty for a final release', default='')
     parser.add_argument('uf2file')
     args = vars(parser.parse_args())
@@ -259,8 +260,9 @@ def main() -> int:
 
     if args['banksel']:
         # without banking, max_bank is unused - emit the shim form regardless
+        banksel_max_bank = max_bank if args['banksel_max_bank'] is None else args['banksel_max_bank']
         write_banksel(args['banksel'],
-                      max_bank if use_banking else 0,
+                      banksel_max_bank if use_banking else 0,
                       args['banksize'] if use_banking else 0)
         print("Banksel file    : {0}".format(args['banksel']))
 

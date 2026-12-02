@@ -35,7 +35,7 @@ checkFirmwareVersion: PROCEDURE
     PRINT AT XY(2, MENU_TITLE_ROW + 6), "This configurator needs newer"
     PRINT AT XY(2, MENU_TITLE_ROW + 7), "firmware to work safely."
 
-#if BANK_SIZE
+#if HAS_FIRMWARE
     PRINT AT XY(2, MENU_TITLE_ROW + 9), "Updating firmware now..."
 
     GOSUB clearScreen

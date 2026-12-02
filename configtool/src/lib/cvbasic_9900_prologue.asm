@@ -238,6 +238,15 @@ RDVRM
     movb @VDPDATA,r0
     b *r11
 
+; Write to V9938 port n - R0 = n * 256 + value (visrealm)
+WRTVDPP
+    mov r0,r1
+    srl r1,8
+    a r1,r1
+    swpb r0
+    movb r0,@VDPWDATA(r1)
+    b *r11
+
 ; Read the status register from VDP - data returned in LSB R0 (visrealm)
 RDVST
     movb @VDPSTATUS,r0

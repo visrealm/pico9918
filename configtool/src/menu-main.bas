@@ -262,6 +262,9 @@ mainMenu: PROCEDURE
             RENDER_MENU_ROW(g_currentMenuIndex)
             WAIT
             vdpOptId = MENU_DATA(g_currentMenuIndex, CONF_INDEX)
+#if V9938_PROBE
+            GOSUB mde1Gate
+#endif
             IF vdpOptId < 200 THEN
                 VDP_CONFIG(vdpOptId) = currentValueIndex
             END IF
@@ -391,3 +394,6 @@ saveOptionsMenu: PROCEDURE
 
 
 INCLUDE "conf-scanline-sprites.bas"
+#if V9938_PROBE
+INCLUDE "conf-mde1.bas"
+#endif

@@ -13,7 +13,7 @@
 CONST PICO_MODEL_RP2040 = 1
 CONST PICO_MODEL_RP2350 = 2
 
-#if BANK_SIZE
+#if HAS_FIRMWARE
 ' convert .UF2 block number to name table location for visualization
 ' two firmware blocks share one cell to keep the popup within screen limits
 DEF FN BLOCKPOS(#I) = XY(((#I) / 2) % 30 + 1, ((#I) / 2) / 30 + a_popupTop + 2)
@@ -56,7 +56,7 @@ firmwareMenu: PROCEDURE
         fwBanks = FIRMWARE_BANKS_2040
     END IF
 
-#elif BANK_SIZE
+#elif HAS_FIRMWARE
 
     #fwBlocks = #FIRMWARE_BLOCKS
     fwStartBank = 2
@@ -64,7 +64,7 @@ firmwareMenu: PROCEDURE
 
 #endif
 
-#if BANK_SIZE
+#if HAS_FIRMWARE
 
     GOSUB verifyCartridgeFirmware
 
@@ -99,7 +99,7 @@ firmwareMenu: PROCEDURE
     SET_MENU(MENU_ID_MAIN)
     END
 
-#if BANK_SIZE
+#if HAS_FIRMWARE
 
 ' -----------------------------------------------------------------------------
 ' verify the firmware on this cart can be read in full
