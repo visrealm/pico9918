@@ -91,7 +91,7 @@ def bus(t, p, reg, check):
     reg(14, 0)
     p.write_port(1, bytes((0xFF, 0x7F)))
     p.write_port(0, bytes((0x11, 0x22)))
-    check("G4 address carries into R#14", vram(0x4000)[0] == 0x22 and regs()[14] == 1)
+    check("G4 address carries past >3FFF, R#14 unchanged", vram(0x4000)[0] == 0x22 and regs()[14] == 0)
 
     reg(0, 0x0E)
     reg(14, 0)

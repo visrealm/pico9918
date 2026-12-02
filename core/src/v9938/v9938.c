@@ -48,11 +48,10 @@ static inline uint16_t pramFromGrb(uint16_t grb)
   return (uint16_t)(r | (((g << 4) | b) << 8));
 }
 
-/** \brief the address of the next host access: R#14 above the 14-bit address, and expansion RAM under R#45 MXC */
+/** \brief the address of the next host access, and expansion RAM under R#45 MXC */
 uint32_t __time_critical_func(pico9918_v9938_cpu_addr)(PICO9918_INST_ONLY_ARG)
 {
-  uint32_t a = ((uint32_t)(TMS_REGISTER(tms9918, PICO9918_V9938_REG_VRAM_PAGE) & 7) << 14) |
-               (tms9918->currentAddress & 0x3FFF);
+  uint32_t a = tms9918->currentAddress & 0x1FFFF;
 
   /* G6 and G7 interleave: even bytes in the first 64KB, odd in the second */
   if ((TMS_REGISTER(tms9918, TMS_REG_0) & 0x0A) == 0x0A) a = ((a << 16) | (a >> 1)) & 0x1FFFF;
@@ -71,12 +70,15 @@ uint32_t __time_critical_func(pico9918_v9938_cpu_addr)(PICO9918_INST_ONLY_ARG)
 /** \brief step the host address */
 static inline void advance(PICO9918_INST_ONLY_ARG)
 {
-  tms9918->currentAddress = (tms9918->currentAddress + 1) & 0x3FFF;
+  const uint32_t a = tms9918->currentAddress;
 
-  /* TRAP: the carry into R#14 is only in the bitmap and 80-column modes, which address 128KB */
-  if (tms9918->currentAddress == 0 && (TMS_REGISTER(tms9918, TMS_REG_0) & 0x0C))
-    TMS_REGISTER(tms9918, PICO9918_V9938_REG_VRAM_PAGE) =
-      (uint8_t)((TMS_REGISTER(tms9918, PICO9918_V9938_REG_VRAM_PAGE) + 1) & 7);
+  /* TRAP: the carry past A13 stays in the counter and never reaches R#14, against the V9938 guide,
+     openMSX and MAME. TI disk DSRs write up to >3FFF and expect their next address set back in
+     bank 0; carrying into R#14 hangs FunnelWeb's FW80 on a real TI-99/4A */
+  if (TMS_REGISTER(tms9918, TMS_REG_0) & 0x0C)
+    tms9918->currentAddress = (a + 1) & 0x1FFFF;
+  else
+    tms9918->currentAddress = (a & 0x1C000) | ((a + 1) & 0x3FFF);
 }
 
 /** \brief a port 0 write: VRAM at the host address, and the read-ahead buffer too */
@@ -147,6 +149,8 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
 
   TMS_REGISTER(tms9918, reg) = value;
   if (reg == PICO9918_V9938_REG_BLINK_TIME) tms9918->v9938.blinkReload = 1;
+  if (reg == PICO9918_V9938_REG_VRAM_PAGE)
+    tms9918->currentAddress = ((uint32_t)(value & 7) << 14) | (tms9918->currentAddress & 0x3FFF);
   if (reg <= TMS_REG_1) pico9918_write_reconcile_int_impl(PICO9918_INST_ONLY);
 }
 
@@ -169,7 +173,8 @@ void __time_critical_func(pico9918_v9938_write_ctrl)(PICO9918_INST_ARG uint8_t d
   }
 
   /* 00 sets a read address and prefetches, 01 a write address */
-  tms9918->currentAddress = (uint32_t)((data & 0x3F) << 8) | tms9918->regWriteStage0Value;
+  tms9918->currentAddress = ((uint32_t)(TMS_REGISTER(tms9918, PICO9918_V9938_REG_VRAM_PAGE) & 7) << 14) |
+                            (uint32_t)((data & 0x3F) << 8) | tms9918->regWriteStage0Value;
   if ((data & 0x40) == 0) pico9918_v9938_fetch(PICO9918_INST_ONLY);
 }
 

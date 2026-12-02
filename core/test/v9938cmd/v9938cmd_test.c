@@ -697,6 +697,29 @@ static void tiBoot(void)
   check("R#6 wide", 0x38, TMS_REGISTER(tms9918, 6));
 }
 
+static void addressCarry(void)
+{
+  scope = "address carry";
+  clearVram();
+  reg(14, 0);
+  reg(0, 0x04);
+  reg(1, 0x50);
+
+  pico9918_write_port(PICO9918_INST 1, 0xFF);
+  pico9918_write_port(PICO9918_INST 1, 0x7F);
+  pico9918_write_port(PICO9918_INST 0, 0x11);
+  pico9918_write_port(PICO9918_INST 0, 0x22);
+  check("write at >3FFF", 0x11, V(0x3FFF));
+  check("run carries to >4000", 0x22, V(0x4000));
+  check("R#14 unchanged", 0, TMS_REGISTER(tms9918, PICO9918_V9938_REG_VRAM_PAGE));
+
+  pico9918_write_port(PICO9918_INST 1, 0x00);
+  pico9918_write_port(PICO9918_INST 1, 0x40);
+  pico9918_write_port(PICO9918_INST 0, 0x33);
+  check("next address in bank 0", 0x33, V(0));
+  check("bank 1 untouched", 0x22, V(0x4000));
+}
+
 #define PROBE (pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_PROBE])
 
 static void mde1Probe(void)
@@ -769,6 +792,7 @@ int main(void)
   }
 
   tiBoot();
+  addressCarry();
   mde1Probe();
   mde1Disabled();
   for (unsigned i = 0; i < 4; ++i) everyMode(&MODES[i]);
