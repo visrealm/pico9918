@@ -304,7 +304,7 @@ uint8_t pico9918_read_port(PICO9918_INST_ARG uint8_t port)
   /* ports 2 and 3 are write-only on a V9938 */
   if (port & 2)
   {
-    if (PICO9918_V9938_ACTIVE(tms9918))
+    if (PICO9918_V9938_PORTS(tms9918))
     {
       tms9918->regWriteStage = 0;
       return 0xFF;

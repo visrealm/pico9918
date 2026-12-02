@@ -510,6 +510,7 @@ int main(void)
 {
   pico9918_init();
   pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_V9938;
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_MODE] = PICO9918_MDE1_ACTIVE_HIGH;
   pico9918_config_apply_now(PICO9918_INST true);
   if (tms9918->vdpBase != PICO9918_BASE_V9938)
   {

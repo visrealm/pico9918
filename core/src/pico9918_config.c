@@ -34,6 +34,7 @@ const pico9918_config_field_t pico9918_config_fields[] = {
   // migrateNewFields compares strictly, so the stamp must be the release that first CLAIMS the byte:
   // an earlier one leaves a unit already on that version unswept, booting on residue.
   {PICO9918_CONF_VDP_BASE, 1, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
+  {PICO9918_CONF_MDE1_MODE, 1, PICO9918_MDE1_DISABLED, PICO9918_PENDING_MIRROR_NONE, 0x2000},
 };
 
 const size_t pico9918_config_field_count = sizeof(pico9918_config_fields) / sizeof(pico9918_config_fields[0]);
@@ -142,7 +143,8 @@ bool pico9918_config_validate(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t hwV
   config[PICO9918_CONF_HW_VERSION]    = hwVersion;
   config[PICO9918_CONF_SW_PRERELEASE] = PICO9918_BUILD_SW_PRERELEASE;
 #if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS] = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 
   // the host persists all 256 bytes; clear command bytes read back from storage
@@ -171,7 +173,8 @@ void pico9918_config_prepare_save(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t
   config[PICO9918_CONF_SW_PATCH_VERSION] = PICO9918_BUILD_SW_PATCH;
   config[PICO9918_CONF_SW_PRERELEASE]    = PICO9918_BUILD_SW_PRERELEASE;
 #if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS] = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 
   /* a command is a request to the run that made it, never a stored setting */

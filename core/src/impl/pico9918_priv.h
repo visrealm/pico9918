@@ -559,6 +559,9 @@ void pico9918_write_reg_value_impl(PICO9918_INST_ARG uint8_t regSelect, uint8_t 
 #if PICO9918_V9938_BASE
 /** \brief the V9938 answers: it is the base and the F18A is locked */
 #define PICO9918_V9938_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_V9938 && !PICO9918_UNLOCKED(T))
+/** \brief ports 2 and 3 are the V9938's: MDE1 is wired, so the V9938 answers them */
+#define PICO9918_V9938_PORTS(T) \
+  (PICO9918_V9938_ACTIVE(T) && (T)->config[PICO9918_CONF_MDE1_MODE] == PICO9918_MDE1_ACTIVE_HIGH)
 /** \brief interlace with even/odd pages, R#9 IL and EO both set */
 #define PICO9918_V9938_IL_EO(T)  ((TMS_REGISTER(T, PICO9918_V9938_REG_MODE3) & 0x0C) == 0x0C)
 /** \brief each line shows twice: the F18A's R#0 bit, or IL and EO on the V9938 */
@@ -871,14 +874,29 @@ PICO9918_INLINE_HOT uint8_t pico9918_read_data_no_inc_impl(PICO9918_INST_ONLY_AR
 /* port is (MODE1 << 1) | MODE. Ports 2 and 3 are the V9938's alone; anything else aliases them */
 PICO9918_INLINE_HOT void pico9918_write_port_impl(PICO9918_INST_ARG uint8_t port, uint8_t data)
 {
-  if ((port & 2) && PICO9918_V9938_ACTIVE(tms9918))
+  uint8_t probe = tms9918->config[PICO9918_CONF_MDE1_PROBE];
+
+  if ((port & 2) | probe)
   {
-    if (port & 1)
-      pico9918_v9938_write_indirect(PICO9918_INST data);
-    else
-      pico9918_v9938_write_palette(PICO9918_INST data);
+    if (probe & PICO9918_MDE1_COUNT)
+    {
+      const uint8_t diff = (port ^ data) & 3;
+
+      probe = (probe - 1) | (diff ? PICO9918_MDE1_INVERTED : 0) | (diff != 2 ? PICO9918_MDE1_PASS : 0);
+      tms9918->config[PICO9918_CONF_MDE1_PROBE] = probe;
+      return;
+    }
+    if ((port & 2) && PICO9918_V9938_PORTS(tms9918))
+    {
+      if (port & 1)
+        pico9918_v9938_write_indirect(PICO9918_INST data);
+      else
+        pico9918_v9938_write_palette(PICO9918_INST data);
+      return;
+    }
   }
-  else if (port & 1)
+
+  if (port & 1)
   {
     pico9918_write_addr_impl(PICO9918_INST data);
   }

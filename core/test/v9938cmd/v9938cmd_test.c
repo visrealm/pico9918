@@ -697,10 +697,70 @@ static void tiBoot(void)
   check("R#6 wide", 0x38, TMS_REGISTER(tms9918, 6));
 }
 
+#define PROBE (pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_PROBE])
+
+static void mde1Probe(void)
+{
+  scope = "mde1 probe";
+
+  PROBE = 32;
+  for (unsigned i = 0; i < 32; ++i)
+  {
+    const uint8_t p = (uint8_t)((i * 7 + (i >> 2)) & 3);
+    pico9918_write_port(PICO9918_INST p, p);
+  }
+  check("every port named", PICO9918_MDE1_PASS, PROBE);
+
+  reg(7, 0x0A);
+  check("writes resume after a pass", 0x0A, TMS_REGISTER(tms9918, 7));
+
+  PROBE = 4;
+  for (uint8_t p = 0; p < 4; ++p) pico9918_write_port(PICO9918_INST p, p == 3 ? 0 : p);
+  check("one wrong port", PICO9918_MDE1_FAIL, PROBE);
+
+  PROBE = 8;
+  for (uint8_t i = 0; i < 8; ++i) pico9918_write_port(PICO9918_INST i & 1, i & 3);
+  check("MODE1 stuck low", PICO9918_MDE1_FAIL, PROBE);
+
+  PROBE = 8;
+  for (uint8_t i = 0; i < 8; ++i) pico9918_write_port(PICO9918_INST 2 | (i & 1), i & 3);
+  check("MODE1 stuck high", PICO9918_MDE1_FAIL, PROBE);
+
+  PROBE = 8;
+  for (uint8_t i = 0; i < 8; ++i) pico9918_write_port(PICO9918_INST (i & 3) ^ 2, i & 3);
+  check("MODE1 active low", PICO9918_MDE1_INVERTED, PROBE);
+
+  PROBE = 2;
+  reg(7, 0x22);
+  check("armed writes are swallowed", 0x0A, TMS_REGISTER(tms9918, 7));
+
+  PROBE = 0;
+}
+
+#define MDE1 (pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_MODE])
+
+static void mde1Disabled(void)
+{
+  scope = "mde1 disabled";
+
+  MDE1 = PICO9918_MDE1_DISABLED;
+  pico9918_write_port(PICO9918_INST 3, 0x0B);
+  pico9918_write_port(PICO9918_INST 3, 0x87);
+  check("port 3 is a register write", 0x0B, TMS_REGISTER(tms9918, 7));
+
+  pico9918_write_port(PICO9918_INST 3, 0x00);
+  pico9918_write_port(PICO9918_INST 3, 0x40);
+  pico9918_write_port(PICO9918_INST 2, 0x5A);
+  check("port 2 is a data write", 0x5A, V(0));
+
+  MDE1 = PICO9918_MDE1_ACTIVE_HIGH;
+}
+
 int main(void)
 {
   pico9918_init();
   pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_V9938;
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_MODE] = PICO9918_MDE1_ACTIVE_HIGH;
   pico9918_config_apply_now(PICO9918_INST true);
   if (tms9918->vdpBase != PICO9918_BASE_V9938)
   {
@@ -709,6 +769,8 @@ int main(void)
   }
 
   tiBoot();
+  mde1Probe();
+  mde1Disabled();
   for (unsigned i = 0; i < 4; ++i) everyMode(&MODES[i]);
   logicalOps();
   g4Specifics();
