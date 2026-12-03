@@ -32,6 +32,9 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 * The F18A unlock still works with the V9938 selected, so F18A software and the configurator keep
   working.
 * A Base VDP row at the top of the configurator's main menu, shown when the firmware has the V9938.
+* An F18A mode setting in both images. Block refuses the F18A unlock, so software that switches to
+  F18A features whenever it finds them shows its standard mode. The configurator still reaches the
+  board by writing `0x99` to R57 before the unlock; configurators older than v2.0.0 cannot.
 
 ### Changed
 
