@@ -3591,26 +3591,37 @@ static bool unlockCheck(void)
 {
   static const struct
   {
+    uint8_t mode;
     uint8_t reg;
     uint8_t value;
     bool unlocked;
     const char* what;
   } steps[] = {
-    {57, 0x00, false, "a lock write leaves it locked"          },
-    {57, 0x1c, false, "one 0x1c is not enough"                 },
-    {57, 0x1c, true,  "two consecutive 0x1c unlock"            },
-    {57, 0x1c, true,  "a redundant unlock is a no-op"          },
-    {57, 0x00, false, "any other value locks on the spot"      },
-    {57, 0x1c, false, "one 0x1c is not enough"                 },
-    { 1, 0x00, false, "any other register write clears the run"},
-    {57, 0x1c, false, "so that pair is not a consecutive one"  },
-    {57, 0x00, false, "back to a known locked state"           },
-    {57, 0x1f, false, "the low two bits are ignored"           },
-    {57, 0x1f, true,  "so 0x1f unlocks exactly as 0x1c does"   },
+    {PICO9918_F18A_ALLOW, 57, 0x00,             false, "a lock write leaves it locked"          },
+    {PICO9918_F18A_ALLOW, 57, 0x1c,             false, "one 0x1c is not enough"                 },
+    {PICO9918_F18A_ALLOW, 57, 0x1c,             true,  "two consecutive 0x1c unlock"            },
+    {PICO9918_F18A_ALLOW, 57, 0x1c,             true,  "a redundant unlock is a no-op"          },
+    {PICO9918_F18A_ALLOW, 57, 0x00,             false, "any other value locks on the spot"      },
+    {PICO9918_F18A_ALLOW, 57, 0x1c,             false, "one 0x1c is not enough"                 },
+    {PICO9918_F18A_ALLOW,  1, 0x00,             false, "any other register write clears the run"},
+    {PICO9918_F18A_ALLOW, 57, 0x1c,             false, "so that pair is not a consecutive one"  },
+    {PICO9918_F18A_ALLOW, 57, 0x00,             false, "back to a known locked state"           },
+    {PICO9918_F18A_ALLOW, 57, 0x1f,             false, "the low two bits are ignored"           },
+    {PICO9918_F18A_ALLOW, 57, 0x1f,             true,  "so 0x1f unlocks exactly as 0x1c does"   },
+    {PICO9918_F18A_BLOCK, 57, 0x00,             false, "blocked, a lock write still locks"      },
+    {PICO9918_F18A_BLOCK, 57, 0x1c,             false, "blocked, 0x1c is not enough"            },
+    {PICO9918_F18A_BLOCK, 57, 0x1c,             false, "and neither is a second one"            },
+    {PICO9918_F18A_BLOCK, 57, PICO9918_R57_KEY, false, "the key alone does not unlock"          },
+    {PICO9918_F18A_BLOCK, 57, 0x1c,             true,  "the key then 0x1c unlocks"              },
+    {PICO9918_F18A_BLOCK, 57, 0x00,             false, "and a lock write locks again"           },
+    {PICO9918_F18A_BLOCK, 57, PICO9918_R57_KEY, false, "the key again"                          },
+    {PICO9918_F18A_BLOCK,  1, 0x00,             false, "any other register write clears the key"},
+    {PICO9918_F18A_BLOCK, 57, 0x1c,             false, "so 0x1c after it does not unlock"       },
   };
 
   for (int i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); ++i)
   {
+    tms9918->config[PICO9918_CONF_F18A_MODE] = steps[i].mode;
     regWrite(steps[i].reg, steps[i].value);
     if (PICO9918_UNLOCKED(tms9918) != steps[i].unlocked)
     {
@@ -3620,6 +3631,7 @@ static bool unlockCheck(void)
     }
   }
 
+  tms9918->config[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_ALLOW;
   printf("[PASS] %-19s %d VR57 latch steps\n", "unlock", (int)(sizeof(steps) / sizeof(steps[0])));
   return true;
 }

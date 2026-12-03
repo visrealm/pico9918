@@ -35,6 +35,7 @@ const pico9918_config_field_t pico9918_config_fields[] = {
   // an earlier one leaves a unit already on that version unswept, booting on residue.
   {PICO9918_CONF_VDP_BASE, 1, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
   {PICO9918_CONF_MDE1_MODE, 1, PICO9918_MDE1_DISABLED, PICO9918_PENDING_MIRROR_NONE, 0x2000},
+  {PICO9918_CONF_F18A_MODE, 1, PICO9918_F18A_ALLOW, PICO9918_PENDING_MIRROR_NONE, 0x2000},
 };
 
 const size_t pico9918_config_field_count = sizeof(pico9918_config_fields) / sizeof(pico9918_config_fields[0]);

@@ -3553,8 +3553,12 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
     const bool unlockValue = PICO9918_UNLOCK_VALUE(value);
     const bool unlocked    = unlockValue && tms9918->unlockCount;
 
+    /* TRAP: bitwise, not || and &&, which branch and grow this RAM function by 60 bytes */
+    const bool armed      = tms9918->unlockCount |
+                             (tms9918->config[PICO9918_CONF_F18A_MODE] == PICO9918_F18A_ALLOW);
+
     TMS_REGISTER(tms9918, PICO9918_REG_UNLOCK) = value; // through even when locked
-    tms9918->unlockCount                       = unlockValue;
+    tms9918->unlockCount                       = (value == PICO9918_R57_KEY) | (unlockValue & armed);
 
     if (unlocked != tms9918->isUnlocked)
     {

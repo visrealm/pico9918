@@ -697,6 +697,26 @@ static void tiBoot(void)
   check("R#6 wide", 0x38, TMS_REGISTER(tms9918, 6));
 }
 
+static void f18aBlock(void)
+{
+  scope = "f18a block";
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_BLOCK;
+  reg(1, 0x40);
+
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("blocked unlock", 0, PICO9918_UNLOCKED(tms9918));
+  check("blocked R57 leaves R#1", 0x40, TMS_REGISTER(tms9918, TMS_REG_1));
+
+  reg(57, PICO9918_R57_KEY);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("key unlocks", 1, PICO9918_UNLOCKED(tms9918));
+
+  reg(57, 0);
+  check("relock", 0, PICO9918_UNLOCKED(tms9918));
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_ALLOW;
+}
+
 static void addressCarry(void)
 {
   scope = "address carry";
@@ -792,6 +812,7 @@ int main(void)
   }
 
   tiBoot();
+  f18aBlock();
   addressCarry();
   mde1Probe();
   mde1Disabled();

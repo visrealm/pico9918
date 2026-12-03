@@ -380,6 +380,9 @@ typedef enum
 /** \brief the value register 57 takes, twice in a row, to unlock */
 #define PICO9918_R57_UNLOCK 0x1c /**< low two bits ignored; any other value locks again */
 
+/** \brief written to register 57 just before the unlock, it unlocks even with F18A mode blocked */
+#define PICO9918_R57_KEY 0x99
+
 /** \brief register 15 bits: the counter controls, and which status register S1 reads */
 #define PICO9918_R15_COUNTER_RESET 0x40 /**< zero the elapsed-time counter, if it is running */
 #define PICO9918_R15_COUNTER_SNAP  0x20 /**< latch the counters for reading */
