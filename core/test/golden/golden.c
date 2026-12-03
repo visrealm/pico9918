@@ -1224,7 +1224,7 @@ extern PICO9918_PIXEL_T splash_pal[];
 
 #define OVERLAY_FONT_WIDTH    768
 #define OVERLAY_FONT_HEIGHT     6
-#define OVERLAY_SPLASH_WIDTH  176
+#define OVERLAY_SPLASH_WIDTH  180
 #define OVERLAY_SPLASH_HEIGHT  10
 
 /* rename the generated const-int dimension objects aside so including the
