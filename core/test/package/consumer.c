@@ -143,6 +143,31 @@ int main(void)
     return 1;
   }
 
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_BLOCK;
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, 0);
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  pico9918_write_register_value(PICO9918_INST 0x21, 0x5a);
+  if (pico9918_reg_value(PICO9918_INST 0x21) != 0x5a)
+  {
+    printf("an F18A obeyed the PICO9918's F18A mode block\n");
+    return 1;
+  }
+
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, 0);
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_KEY);
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  pico9918_write_register_value(PICO9918_INST 0x21, 0xa5);
+  if (pico9918_reg_value(PICO9918_INST 0x21) != pico9918_reg_value(PICO9918_INST 0x01))
+  {
+    printf("an F18A took the PICO9918's R57 key\n");
+    return 1;
+  }
+
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_ALLOW;
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+
   pico9918_set_chip(PICO9918_INST PICO9918_CHIP_PICO9918);
   pico9918_write_register_value(PICO9918_INST PICO9918_REG_CONFIG_INDEX, 8);
   pico9918_write_register_value(PICO9918_INST PICO9918_REG_CONFIG_VALUE, 0x5a);
