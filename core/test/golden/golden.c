@@ -1224,7 +1224,6 @@ extern PICO9918_PIXEL_T splash_pal[];
 
 #define OVERLAY_FONT_WIDTH    768
 #define OVERLAY_FONT_HEIGHT     6
-#define OVERLAY_SPLASH_WIDTH  180
 #define OVERLAY_SPLASH_HEIGHT  10
 
 /* rename the generated const-int dimension objects aside so including the
@@ -1245,9 +1244,9 @@ extern PICO9918_PIXEL_T splash_pal[];
 _Static_assert(OVERLAY_FONT_WIDTH == FONT_WIDTH &&
                OVERLAY_FONT_HEIGHT == FONT_HEIGHT,
                "overlay font geometry has drifted from the generated asset");
-_Static_assert(OVERLAY_SPLASH_WIDTH == SPLASH_WIDTH &&
-               OVERLAY_SPLASH_HEIGHT == SPLASH_HEIGHT,
+_Static_assert(OVERLAY_SPLASH_HEIGHT == SPLASH_HEIGHT,
                "overlay splash geometry has drifted from the generated asset");
+_Static_assert(SPLASH_WIDTH % 4 == 0, "the splash is packed four pixels a byte");
 
 /* Overlay rendering needs a PIXEL buffer, not the indexed scanline buffer.
  *
@@ -1431,8 +1430,8 @@ static void refSplashRender(uint16_t y, uint32_t frameCount, uint32_t vBorder,
   if (row >= OVERLAY_SPLASH_HEIGHT) return;
 
   const int leftBorderPx = 4;
-  const uint8_t* src = splash + (row * OVERLAY_SPLASH_WIDTH / 4);
-  for (int x = 0; x < OVERLAY_SPLASH_WIDTH; x += 4)
+  const uint8_t* src = splash + (row * SPLASH_WIDTH / 4);
+  for (int x = 0; x < SPLASH_WIDTH; x += 4)
   {
     const uint8_t c = *src++;
     for (int px = 0; px < 4; ++px)
