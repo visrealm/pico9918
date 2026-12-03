@@ -64,7 +64,8 @@ DIM savedConfigValues(CONF_COUNT)
 
 ' All INCLUDEs below land in bank 0 (the default bank). Bank 0 is the
 ' dispatcher for cross-bank calls - only bank 0 may issue BANK SELECT.
-' menu-palette.bas (included at the bottom of this file) opts into BANK 1.
+' menu-palette.bas (included at the bottom of this file) opts into BANK 1,
+' and menu-info.bas follows it there.
 ' Firmware payload data lives in banks 2+.
 INCLUDE "vdp-utils.bas"
 INCLUDE "patterns.bas"
@@ -77,7 +78,6 @@ INCLUDE "config.bas"
 INCLUDE "menu-data.bas"
 INCLUDE "menu-main.bas"
 INCLUDE "menu-firmware.bas"
-INCLUDE "menu-info.bas"
 INCLUDE "menu-diag.bas"
 INCLUDE "menu-video.bas"
 INCLUDE "menu-confirm.bas"
@@ -252,3 +252,4 @@ hexChar:
 
 ' menu-palette.bas opens with `BANK 1`, so everything inside it lands there.
 INCLUDE "menu-palette.bas"
+INCLUDE "menu-info.bas"
