@@ -11,7 +11,7 @@
 ' -----------------------------------------------------------------------------
 ' Menu offsets and counts into configMenuData.
 ' -----------------------------------------------------------------------------
-CONST MENU_COUNT_MAIN       = 9
+CONST MENU_COUNT_MAIN       = 10
 CONST MENU_DATA_COUNT_MAIN  = MENU_COUNT_MAIN + 1
 CONST MENU_COUNT_POPUP      = 2
 CONST MENU_COUNT_INFO       = 1
@@ -39,6 +39,7 @@ CONST OPT_COUNT_DRIVER      = 3
 CONST OPT_COUNT_VGA_MODE    = 1
 CONST OPT_COUNT_SCART_MODE  = 4
 CONST OPT_COUNT_VDP_BASE    = 2
+CONST OPT_COUNT_F18A_MODE   = 2
 
 CONST OPT_OFFSET_ONOFF      = 0
 CONST OPT_OFFSET_SPRITES    = OPT_OFFSET_ONOFF    + OPT_COUNT_ONOFF
@@ -48,6 +49,7 @@ CONST OPT_OFFSET_DRIVER     = OPT_OFFSET_PALETTE  + OPT_COUNT_PALETTE
 CONST OPT_OFFSET_VGA_MODE   = OPT_OFFSET_DRIVER   + OPT_COUNT_DRIVER
 CONST OPT_OFFSET_SCART_MODE = OPT_OFFSET_VGA_MODE + OPT_COUNT_VGA_MODE
 CONST OPT_OFFSET_VDP_BASE   = OPT_OFFSET_SCART_MODE + OPT_COUNT_SCART_MODE
+CONST OPT_OFFSET_F18A_MODE  = OPT_OFFSET_VDP_BASE + OPT_COUNT_VDP_BASE
 
 ' -----------------------------------------------------------------------------
 ' Pico9918Options index, name[16], values index, num values, help[32]
@@ -59,6 +61,7 @@ configMenuData:
 #else
     DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, "V9938L = limited on this device "
 #endif
+    DATA BYTE PICO9918_CONF_F18A_MODE,        "F18A mode       ", OPT_OFFSET_F18A_MODE, OPT_COUNT_F18A_MODE, "Block: software sees a TMS9918A "
     DATA BYTE PICO9918_CONF_CLOCK_PRESET_ID,  "Clock frequency ", OPT_OFFSET_CLOCK,   OPT_COUNT_CLOCK,   "  MCU clock  (requires reboot)  "
     DATA BYTE CONF_MENU_VIDEO,       "Video        >>>", 0,                  0,                 "Video output and display options"
     DATA BYTE CONF_MENU_DIAG,        "Diagnostics  >>>", 0,                  0,                 "   Manage diagnostics options   "
@@ -147,3 +150,7 @@ configMenuOptionValueData:
 #else
     DATA BYTE "V9938L"
 #endif
+
+    ' F18A mode - OPT_OFFSET_F18A_MODE, OPT_COUNT_F18A_MODE  (matches PICO9918_CONF_F18A_MODE: 0=Allow, 1=Block)
+    DATA BYTE "Allow "
+    DATA BYTE "Block "

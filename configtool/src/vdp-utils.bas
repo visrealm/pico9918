@@ -105,6 +105,7 @@ vdpDetect: PROCEDURE
 ' -----------------------------------------------------------------------------
 vdpUnlock: PROCEDURE
     VDP_DISABLE_INT_DISP_OFF
+    VDP_REG(57) = $99                       ' PICO9918 key: unlocks with F18A mode blocked
     VDP_REG(57) = $1C                       ' unlock
     VDP_REG(57) = $1C                       ' unlock... again
     VDP_ENABLE_INT_DISP_OFF
