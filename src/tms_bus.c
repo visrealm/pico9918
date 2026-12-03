@@ -71,6 +71,7 @@ static void __not_in_flash_func(tmsWriteIrqHandler)(void)
   writeVal >>= (GPIO_MODE - GPIO_CD7) + 16;
 
 #if PICO9918_V9938_BASE
+  /* TRAP: bit 1 is GROMCLK on v0.3, so ports 2 and 3 must stay behind PICO9918_CONF_MDE1_MODE */
   pico9918_write_port_impl(writeVal & 0x03, dataVal);
 #else
   if (writeVal & 0x01)
