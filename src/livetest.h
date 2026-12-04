@@ -25,7 +25,7 @@
 #define LIVE_TEST_ROWS 480
 
 /** \brief rows the buffer holds at once; divides 192, 240, 384 and 480 evenly */
-#define LIVE_TEST_WINDOW 48
+#define LIVE_TEST_WINDOW 24
 
 /** \brief widest line any mode on this build renders */
 #define LIVE_TEST_PIXELS_X PICO9918_SCANLINE_BYTES_MAX

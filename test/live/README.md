@@ -123,10 +123,11 @@ worth knowing before designing around a contention that is not there.
 while a capture is armed, and `.bss` grows by the capture buffer, so **every SRAM figure taken from
 a live-test build is that much pessimistic**. Measure the shipping build for both.
 
-**The buffer holds 48 rows, not a whole frame.** The reader takes the window, advances and re-arms,
+**The buffer holds 24 rows, not a whole frame.** The reader takes the window, advances and re-arms,
 and because a scene is static data with the GPU triggers cleared the passes reassemble the identical
-image. 48 divides every frame height the renderer produces - 192, 240, 384 and 480 - so no pass is
-ever a ragged remainder, and it costs 12 KB against a whole frame's 120. That is what makes the
+image. 24 divides every frame height the renderer produces - 192, 240, 384 and 480 - so no pass is
+ever a ragged remainder, and it costs 6 KB against a whole frame's 120. 48 rows do not fit
+beside the RP2040's V9938 build. That is what makes the
 harness possible at all: with R0's row doubling a frame is 480 lines, which would be a quarter of
 the RP2040's RAM and half the PRO's, and a 128 KB-VRAM build has less room still. The cost is a
 frame per window - about 60 s across the full suite.
