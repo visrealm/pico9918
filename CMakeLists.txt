@@ -88,7 +88,7 @@ option(PICO9918_NO_SPLASH "Disable splash screen" OFF)
 option(PICO9918_DIAG "Enable diagnostic mode" OFF)
 option(PICO9918_GPU_FRAME_COUNTER "Enable GPU frame counter" OFF)
 option(PICO9918_COLD_IN_FLASH "Keep boot-only cold code/data resident in flash (XIP) instead of copying to RAM" ON)
-option(PICO9918_V9938_BASE "Build image V: the V9938 base" OFF)
+option(PICO9918_V9938_BASE "Build image V: the V9938 base" ON)
 
 # Live test capture: one copy per scanline into a whole-frame buffer a debug
 # probe can read over SWD. Test builds only - it costs about a microsecond a
@@ -235,15 +235,15 @@ add_definitions(-DPICO9918_HOST_OPS_HEADER="pico9918HostOps.h")
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/src)
 
 
-# Output-mode suffix: "" for VGA+SCART, "-vgaonly" otherwise.
+# Output-mode suffix: "" for VGA+SCART, "-vgaonly" otherwise, then "-tms" for the TMS9918A-only image.
 if(NOT CONFIGURATOR_ONLY)
   if(PICO9918_ENABLE_SCART)
     set(PICO9918_OUTPUT_STR "")
   else()
     set(PICO9918_OUTPUT_STR "-vgaonly")
   endif()
-  if(PICO9918_V9938_BASE)
-    string(APPEND PICO9918_OUTPUT_STR "-v9938")
+  if(NOT PICO9918_V9938_BASE)
+    string(APPEND PICO9918_OUTPUT_STR "-tms")
   endif()
 endif()
 

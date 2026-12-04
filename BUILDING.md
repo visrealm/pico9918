@@ -93,8 +93,8 @@ with `-DPICO_BOARD=pico9918`, which writes `build/dist/pico9918-v<version>.uf2`.
 
 Artifacts built off any branch other than `main` carry the branch name, so the
 same build on this branch is `pico9918pro-v<version>-<branch>.uf2`. A VGA-only
-build (`-DPICO9918_ENABLE_SCART=OFF`) adds `-vgaonly`, and `-DPICO9918_DIAG=ON`
-adds `-diag`.
+build (`-DPICO9918_ENABLE_SCART=OFF`) adds `-vgaonly`, a TMS9918A-only build
+(`-DPICO9918_V9938_BASE=OFF`) adds `-tms`, and `-DPICO9918_DIAG=ON` adds `-diag`.
 
 The `firmware` target is what populates `build/dist/`; a bare `cmake --build .`
 leaves it empty.

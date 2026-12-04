@@ -12,9 +12,9 @@ Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO
 
 ## v2.0.0 - unreleased
 
-Not released yet, and nothing in this section is downloadable. A second VDP underneath the F18A: the
-board can be a Yamaha V9938 instead of a TMS9918A, selected in the configuration. The TMS9918A firmware
-image is unchanged from v1.3.0; the V9938 is a separate image.
+Not released yet; alpha 1 is in preparation. A second VDP underneath the F18A: the board can be a
+Yamaha V9938 instead of a TMS9918A, selected in the configuration, with the TMS9918A the default. One
+firmware image carries both.
 
 ### Added
 
@@ -32,7 +32,7 @@ image is unchanged from v1.3.0; the V9938 is a separate image.
 * The F18A unlock still works with the V9938 selected, so F18A software and the configurator keep
   working.
 * A Base VDP row at the top of the configurator's main menu, shown when the firmware has the V9938.
-* An F18A mode setting in both images. Block refuses the F18A unlock, so software that switches to
+* An F18A mode setting. Block refuses the F18A unlock, so software that switches to
   F18A features whenever it finds them shows its standard mode. The configurator still reaches the
   board by writing `0x99` to R57 before the unlock; configurators older than v2.0.0 cannot.
 
