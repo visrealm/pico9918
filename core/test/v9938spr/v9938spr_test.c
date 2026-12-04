@@ -506,6 +506,34 @@ static void spriteMode1(void)
   span("drawn", line(30), 30, 60, 61, 6);
 }
 
+static void f18aSession(uint8_t r10, uint8_t r11)
+{
+  reg(PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  reg(PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
+  check("unlocked", 1, PICO9918_UNLOCKED(tms9918));
+  reg(PICO9918_V9938_REG_COLOR_HI, r10);
+  reg(PICO9918_V9938_REG_SPR_ATTR_HI, r11);
+  reg(PICO9918_REG_UNLOCK, 0);
+  check("locked", 0, PICO9918_UNLOCKED(tms9918));
+}
+
+static void f18aLeftovers(void)
+{
+  setup("G4 after F18A", G4, 0);
+  patt2(0, 0, 0x80);
+  spr2(0, 9, 40, 0, 5);
+  end2(1);
+  f18aSession(0xFF, 0xFF);
+  checkAt("sprite table from R#11's two bits", 10, 40, 5, line(10)[40]);
+
+  setup("G1 after F18A", G1, 0);
+  patt1(0, 0, 0x80);
+  spr1(0, 9, 40, 0, 5);
+  spr1(1, 208, 0, 0, 0);
+  f18aSession(0xFF, 0xFE);
+  checkAt("sprite table from R#11's two bits", 10, 40, 5, line(10)[40]);
+}
+
 int main(void)
 {
   pico9918_init();
@@ -528,6 +556,7 @@ int main(void)
   hiRes();
   graphics3();
   spriteMode1();
+  f18aLeftovers();
 
   if (failures)
   {

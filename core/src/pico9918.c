@@ -230,7 +230,7 @@ static inline TableAddr tmsColorTableAddr(pico9918_t* tms9918)
 
 #if PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(tms9918))
-    return ((TableAddr)TMS_REGISTER(tms9918, PICO9918_V9938_REG_COLOR_HI) << 14) |
+    return ((TableAddr)(TMS_REGISTER(tms9918, PICO9918_V9938_REG_COLOR_HI) & PICO9918_V9938_R10_COLOR_HI) << 14) |
            ((TableAddr)(TMS_REGISTER(tms9918, TMS_REG_COLOR_TABLE) & mask) << 6);
 #endif
   return (TMS_REGISTER(tms9918, TMS_REG_COLOR_TABLE) & mask) << 6;
@@ -261,7 +261,7 @@ static inline TableAddr tmsSpriteAttrTableAddr(pico9918_t* tms9918)
 {
 #if PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(tms9918))
-    return ((TableAddr)TMS_REGISTER(tms9918, PICO9918_V9938_REG_SPR_ATTR_HI) << 15) |
+    return ((TableAddr)(TMS_REGISTER(tms9918, PICO9918_V9938_REG_SPR_ATTR_HI) & PICO9918_V9938_R11_SPR_ATTR_HI) << 15) |
            ((TableAddr)TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) << 7);
 #endif
   return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;

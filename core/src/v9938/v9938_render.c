@@ -163,7 +163,8 @@ void __time_critical_func(pico9918_v9938_text2_blink)(PICO9918_INST_ARG uint32_t
   const uint8_t* names      = vram + ((uint32_t)(r[TMS_REG_NAME_TABLE] & 0x7C) << 10) + row * 80;
   const uint8_t* pattern    = vram + ((uint32_t)(r[TMS_REG_PATTERN_TABLE] & 0x3F) << 11) + (sy & 7);
 
-  const uint32_t colors = (r[PICO9918_V9938_REG_COLOR_HI] << 14) | (r[TMS_REG_COLOR_TABLE] << 6) | 0x3Fu;
+  const uint32_t colors =
+    ((r[PICO9918_V9938_REG_COLOR_HI] & PICO9918_V9938_R10_COLOR_HI) << 14) | (r[TMS_REG_COLOR_TABLE] << 6) | 0x3Fu;
   const uint8_t r12     = r[PICO9918_V9938_REG_BLINK_COLOR];
   const uint8_t bg      = r12 & 0x0F;
   const uint8_t fg      = (r12 >> 4) ? (r12 >> 4) : bg;

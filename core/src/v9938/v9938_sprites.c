@@ -70,7 +70,7 @@ uint8_t __time_critical_func(pico9918_v9938_sprites)(PICO9918_INST_ARG uint32_t 
   const uint32_t height     = (size16 ? 16u : 8u) << mag;
   const uint32_t idxMask    = size16 ? 0xFC : 0xFF;
   const uint32_t wideMask   = size16 ? 0xFFFF0000u : 0xFF000000u;
-  const uint32_t base       = ((uint32_t)r[PICO9918_V9938_REG_SPR_ATTR_HI] << 15) |
+  const uint32_t base       = ((uint32_t)(r[PICO9918_V9938_REG_SPR_ATTR_HI] & PICO9918_V9938_R11_SPR_ATTR_HI) << 15) |
                         ((uint32_t)r[TMS_REG_SPRITE_ATTR_TABLE] << 7) | 0x7F;
   const uint32_t hi       = base & ~0x3FFu;
   const uint32_t lo       = base & 0x3FF;
