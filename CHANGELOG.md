@@ -44,9 +44,9 @@ firmware image carries both.
 
 ### Known limitations
 
-* The V9938 base needs the host to drive MODE1. The PRO has no pull on it, so selecting the V9938
-  on a machine that leaves MODE1 unconnected sends writes to the wrong ports, including the
-  configurator's. The TMS9918A base ignores MODE1.
+* Ports 2 and 3 (palette and indirect register writes) need a host that drives MODE1. The
+  configurator checks for it when the V9938 is selected; without it the V9938 answers ports 0 and 1
+  only, and software that writes ports 2 or 3 will not work.
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
 * R#18 (display adjust) moves the picture sideways but not up or down, and only on outputs with a
   border to move into.
