@@ -24,8 +24,6 @@ This document describes how to build the PICO9918 firmware and configurator ROMs
 git clone -b 2.1.1 --depth 1 https://github.com/raspberrypi/pico-sdk.git pico-sdk
 cd pico-sdk
 git submodule update --init
-# Apply performance patches
-git apply --ignore-whitespace --ignore-space-change --3way ../picosdk-2.0.0-visrealm-fastboot.patch
 cd ..
 ```
 
@@ -39,8 +37,6 @@ sudo apt-get install -y build-essential cmake python3 python3-pip git gcc-arm-no
 git clone -b 2.1.1 --depth 1 https://github.com/raspberrypi/pico-sdk.git pico-sdk
 cd pico-sdk
 git submodule update --init
-# Apply performance patches
-git apply --ignore-whitespace --ignore-space-change --3way ../picosdk-2.0.0-visrealm-fastboot.patch
 cd ..
 ```
 
@@ -59,8 +55,6 @@ source ~/.zshrc
 git clone -b 2.1.1 --depth 1 https://github.com/raspberrypi/pico-sdk.git pico-sdk
 cd pico-sdk
 git submodule update --init
-# Apply performance patches
-git apply --ignore-whitespace --ignore-space-change --3way ../picosdk-2.0.0-visrealm-fastboot.patch
 cd ..
 ```
 
@@ -235,19 +229,12 @@ Set build options in `.vscode/settings.json`:
 - **DMA**: Memory transfers and sprite processing
 - **Flash**: Configuration storage in the top 4KB, with a pending block one sector below
 
-### SDK Performance Patch
+### RP2040 Fast Boot
 
-> **✅ Automatic Patch Application**
-> 
-> A performance patch is automatically applied for optimal boot times:
-> - **Fast Boot**: Optimizes ROSC (Ring Oscillator) for faster startup  
-> - **Automatic**: Applied by CMake when using `PICO_SDK_FETCH_FROM_GIT=ON`
-> - **Manual Setup**: Still required when manually installing SDK (see platform instructions above)
-
-#### How It Works
-- **FetchContent builds**: CMake automatically applies `picosdk-2.0.0-visrealm-fastboot.patch` after downloading the SDK
-- **Manual SDK installs**: You must run the `git apply` command shown in platform setup above
-- **Safe Operation**: Patch command includes fallback - build continues even if patch fails
+The RP2040 boot stage 2 is `src/boot2_fast_rosc.S`: the SDK's W25Q080 boot2 with the ring
+oscillator raised to full speed first. Without it the RP2040 copies its RAM image out of flash at
+the bootrom's clock and answers the host about 425 ms after reset instead of about 9 ms. It works
+with any SDK, so no SDK patch is needed. The RP2350 has no boot2 and does not need it.
 
 ## Building Configurator
 
@@ -463,18 +450,6 @@ cmake ..
 The automatic fetch (`-DPICO_SDK_FETCH_FROM_GIT=ON -DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1`)
 is what CI uses and what the quick start recommends; install the SDK by hand only
 if you want one checkout shared across build directories.
-
-**SDK patch issues**
-```bash
-# If patch fails to apply:
-git apply --ignore-whitespace --ignore-space-change --3way ../picosdk-2.0.0-visrealm-fastboot.patch
-
-# If patch was already applied or conflicts:
-echo "Patch failed or already applied" # This is normal, firmware will still build
-
-# Patch is optional but improves boot performance
-# Firmware works without it, just boots slower
-```
 
 **Missing splash/font assets**
 
