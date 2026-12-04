@@ -34,8 +34,10 @@ PROTOCOL = 2
 # address autoincrement, which is what a real host does too.
 PORT_CHUNK = 256
 
-# Ports are (MODE, MODE1). 0 and 1 are the TMS9918A's own two; 2 and 3 are the same
-# pair with MODE1 low, which no TMS9918A decodes and the PICO9918 currently aliases.
+# Ports are (MODE1 << 1) | MODE, as the V9938 numbers them: MODE1 is A1, high for 2
+# and 3. The probe firmware counts MODE1 the other way round, so the bit is flipped
+# on the way out. A TMS9918A decodes MODE alone, so 2 and 3 alias 0 and 1 there.
+MODE1_FLIP = 2
 PORT_DATA = 0
 PORT_CONTROL = 1
 
@@ -168,13 +170,13 @@ class Probe:
     def write_port(self, port, data):
         for i in range(0, len(data), PORT_CHUNK):
             chunk = data[i:i + PORT_CHUNK]
-            self.command("WRITE", port, chunk.hex())
+            self.command("WRITE", port ^ MODE1_FLIP, chunk.hex())
 
     def read_port(self, port, count):
         out = bytearray()
         while len(out) < count:
             want = min(PORT_CHUNK, count - len(out))
-            out += bytes.fromhex(self.command("READ", port, want)["data"])
+            out += bytes.fromhex(self.command("READ", port ^ MODE1_FLIP, want)["data"])
         return bytes(out)
 
     def set_address(self, address, write=False):

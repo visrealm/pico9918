@@ -15,6 +15,8 @@ import time
 import probe as probe_module
 
 CONF_VDP_BASE = 15
+CONF_MDE1_MODE = 21
+MDE1_ACTIVE_HIGH = 1
 CONF_CAPS = 205
 
 
@@ -355,12 +357,16 @@ def select(t, base):
 
 @contextlib.contextmanager
 def selected(t):
-    """The V9938 base for the duration, and the TMS9918A base back afterwards."""
+    """The V9938 base for the duration, with ports 2 and 3 on, and the TMS9918A base and the saved
+    MDE1 mode back afterwards."""
+    mde1 = t.conf(CONF_MDE1_MODE)
+    t.conf(CONF_MDE1_MODE, MDE1_ACTIVE_HIGH)
     select(t, 1)
     try:
         yield
     finally:
         select(t, 0)
+        t.conf(CONF_MDE1_MODE, mde1)
 
 
 def run(t, cdc=None):
