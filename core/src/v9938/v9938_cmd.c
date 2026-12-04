@@ -419,19 +419,10 @@ void __time_critical_func(pico9918_v9938_cmd_status_read)(PICO9918_INST_ARG uint
 }
 
 /* TRAP: in flash, so only the core and thread that write flash may call this - core 0's GPU loop on the board */
-PICO9918_DLLEXPORT
-bool PICO9918_IN_FLASH_FUNC(pico9918_cmd_step)(PICO9918_INST_ARG uint32_t budget)
+static bool PICO9918_IN_FLASH_FUNC(cmdRun)(PICO9918_INST_ARG pico9918_v9938_cmd_t* const c, uint32_t budget)
 {
-  pico9918_v9938_cmd_t* const c = &tms9918->v9938.cmd;
-
   const uint32_t produced = c->produced;
 
-  /* idle time banks no credit */
-  if (!c->op)
-  {
-    c->spent = produced;
-    return false;
-  }
   if (IS_TRANSFER(c->op)) return true;
   if (!bitmapMode(PICO9918_INST_ONLY))
   {
@@ -465,6 +456,21 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_cmd_step)(PICO9918_INST_ARG uint32_t budget
   c->spent = produced - credit;
   c->busy += start - credit;
   return running;
+}
+
+/* TRAP: stays in RAM - a firmware update erases flash while core 0 keeps stepping, so idle must not reach cmdRun */
+PICO9918_DLLEXPORT
+bool pico9918_cmd_step(PICO9918_INST_ARG uint32_t budget)
+{
+  pico9918_v9938_cmd_t* const c = &tms9918->v9938.cmd;
+
+  /* idle time banks no credit */
+  if (!c->op)
+  {
+    c->spent = c->produced;
+    return false;
+  }
+  return cmdRun(PICO9918_INST c, budget);
 }
 
 #endif
