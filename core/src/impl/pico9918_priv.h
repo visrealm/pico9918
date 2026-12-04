@@ -35,14 +35,14 @@
  *
  *   pico9918_vram_value    | the guest's view, so it stops at 0x3FFF
  *   pico9918_gpu_mem_value | the BACKING STATE, not the map a GPU program observes: it
- *                          | reaches GRAM, the palette, the register and status windows
- *                          | and the workspace above 0xFFFF, each byte exactly once,
+ *                          | reaches GRAM, the palette, and the register and status
+ *                          | windows, each byte exactly once,
  *                          | where a running personality mirrors four windows across
  *                          | 4KB and answers 0 in the holes
  *   pico9918_reg_value     | VR0-VR63, and the guest's view of them: on a locked device
  *                          | it decodes three address bits, so reg 30 reads R6. The
  *                          | physical register behind that is TMS_REGISTER, below
- *   pico9918_gpu_reg_value | the GPU's own R0-R15, out of its workspace
+ *   pico9918_gpu_reg_value | the GPU's own R0-R15, out of its register file
  *
  * WRITES that must not behave like the guest were the reason to be here, and the one
  * that mattered has since been published. Every public register write but that one goes
@@ -168,7 +168,6 @@ typedef struct
   uint8_t status[TMS_STATUS_REGISTERS]; // 0xB000
 
   uint8_t gram4[0x5000 - TMS_STATUS_REGISTERS]; // 0xB010-0xFFFF (~20KB)
-  uint8_t wrksp[36];                            // 0x10000 overflow for hidden workspace
 } pico9918_mem_map_t;
 
 #if PICO9918_V9938_BASE
@@ -205,7 +204,7 @@ typedef struct
   uint8_t sink[PICO9918_GPU_PAGE_BYTES - 2 * sizeof(uint8_t)];
 } pico9918_live_t;
 
-#define PICO9918_GPU_MEM_BYTES (0x10000u + 36u)
+#define PICO9918_GPU_MEM_BYTES 0x10000u
 #endif
 
 /* Whether a GPU pass can be capped, and so whether the library can pace one itself. The
@@ -218,9 +217,14 @@ typedef struct
 #define PICO9918_GPU_BUDGETED 1
 #endif
 
-#define PICO9918_GPU_WORKSPACE 0xFFFEu
-
-#define PICO9918_GPU_RESUMING 2u
+/* R0-R15 as big-endian words. A board is single-instance, so they take scratch RAM there */
+#define PICO9918_GPU_REG_BYTES 32
+#ifdef PICO_BUILD
+extern uint8_t pico9918_gpu_regs[PICO9918_GPU_REG_BYTES];
+#define PICO9918_GPU_REGS(T) (pico9918_gpu_regs)
+#else
+#define PICO9918_GPU_REGS(T) ((T)->gpuRegs)
+#endif
 
 /* Has the F18A been unlocked, and is this a write to the register that decides it? The
    runtime personality gate decides whether the write is honoured. */
@@ -358,7 +362,9 @@ struct pico9918_s
   /* Zero leaves an armed program to whoever else runs it. See pico9918_gpu_set_clock. */
   uint32_t gpuIps;
   uint32_t gpuSlice;
-  uint16_t gpuWp;
+#endif
+#ifndef PICO_BUILD
+  uint8_t gpuRegs[PICO9918_GPU_REG_BYTES];
 #endif
 
   /* palette writes are done in two stages too */

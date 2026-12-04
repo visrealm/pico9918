@@ -63,14 +63,14 @@ extern "C"
   typedef struct Tms9900Cpu
   {
     uint8_t* mem;    /* Pointer to memory backing the CPU */
+    uint8_t* regs;   /* R0-R15, big-endian words, outside the map as an F18A's are */
     uint8_t* regx38; /* Pointer to the GPU control byte (TMS register 0x38) */
 #if PICO9918_V9938_BASE
     const Tms9900Page* pages;
     const uintptr_t* delta;
 #endif
-    uint32_t pc;     /* Program counter (uint32_t to handle WP=0xFFFE overflow) */
-    uint16_t wp;     /* Workspace pointer */
-    uint16_t st;     /* Status register (flag layout matches assembly core) */
+    uint32_t pc;     /* Program counter */
+    uint16_t st;    /* Status register (flag layout matches assembly core) */
 
     /* Decode memory the way an F18A does: a few small windows above 16KB, each mirrored
        across its 4KB and most of the space absent. False, which is what tms9900_init
@@ -81,12 +81,8 @@ extern "C"
     /*
      * Called after a write to an address the running program chose, or null.
      *
-     * LIMITATION: workspace-relative writes are not reported - register stores and
-     * the context saves BLWP and XOP make. Those land at WP+n, and WP is >FFFE, so
-     * they can only reach a watched address if a program moves its workspace onto
-     * one with LWPI. Nothing does. Widening this means routing set_reg and the
-     * context saves through the same watch, which costs the CPU core's hot path a
-     * call per register write.
+     * Register stores are not reported: the registers are outside the map, so none
+     * can land on a watched address.
      */
     void (*onWrite)(uint8_t* mem, uint32_t addr);
 
@@ -112,7 +108,7 @@ extern "C"
   } Tms9900Cpu;
 
   /* Initialize a CPU context */
-  void tms9900_init(Tms9900Cpu* cpu, uint8_t* mem, uint8_t* regx38, uint16_t pc, uint16_t wp);
+  void tms9900_init(Tms9900Cpu* cpu, uint8_t* mem, uint8_t* regs, uint8_t* regx38, uint16_t pc);
 
   /* Execute until regx38 bit0 is cleared or an IDLE occurs. Returns final PC. */
   uint16_t run9900_c(Tms9900Cpu* cpu);

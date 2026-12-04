@@ -96,9 +96,13 @@ static uint8_t* gpuF18aPage(PICO9918_INST_ARG uint32_t page, uintptr_t* mask)
 #endif
 #endif
 
+#ifdef PICO_BUILD
+uint8_t PICO9918_SECTION_SCRATCH_Y(gpu_regs) pico9918_gpu_regs[PICO9918_GPU_REG_BYTES];
+#endif
+
 #if !PICO9918_GPU_BUDGETED
 /* run9900() implemented in platform/thumb9900_{m0,m33}.S */
-extern uint16_t run9900(uint8_t* memory, uint16_t pc, uint16_t wp, uint8_t* regx38);
+extern uint16_t run9900(uint8_t* memory, uint16_t pc, uint8_t* regs, uint8_t* regx38);
 #if PICO9918_GPU_PAGED
 extern uintptr_t pico9918_gpu_pages[PICO9918_GPU_PAGES];
 #endif
@@ -152,12 +156,11 @@ static bool gpuStepResolve(PICO9918_INST_ARG gpu_step_ctx_t* out)
 }
 #endif
 
-static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint16_t* wp,
-                              uint8_t* r38, uint32_t budget, uint16_t* st, bool* outOfBudget,
-                              bool f18aMemory)
+static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint8_t* r38,
+                              uint32_t budget, uint16_t* st, bool* outOfBudget, bool f18aMemory)
 {
   Tms9900Cpu cpu;
-  tms9900_init(&cpu, mem, r38, pc, *wp);
+  tms9900_init(&cpu, mem, PICO9918_GPU_REGS(tms9918), r38, pc);
   cpu.f18aMemory = f18aMemory;
 #if PICO9918_V9938_BASE
   Tms9900Page pages[16];
@@ -189,7 +192,6 @@ static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint1
   cpu.st = *st;
   const uint16_t next = run9900_budget_c(&cpu, budget, outOfBudget);
   *st                 = cpu.st;
-  *wp                 = cpu.wp;
   return next;
 }
 #endif
@@ -466,11 +468,6 @@ static PICO9918_NOINLINE bool volatileHack(PICO9918_INST_ARG uint32_t budget)
 {
   bool running     = false;
   bool outOfBudget = false;
-#if PICO9918_GPU_BUDGETED
-  /* TRAP: keying this off the arming register write instead leaks a workspace into the
-     next program, because everything else that sets restart also means "start". */
-  tms9918->gpuWp = pico9918_gpu_wp(PICO9918_INST_ONLY);
-#endif
   tms9918->restart = 0;
   if ((tms9918->gpuAddress & 1) == 0) /* Odd addresses crash the RP2040 */
   {
@@ -491,13 +488,13 @@ static PICO9918_NOINLINE bool volatileHack(PICO9918_INST_ARG uint32_t budget)
 #endif /* PICO_BUILD */
 
 #if PICO9918_GPU_BUDGETED
-    lastAddress = run9900Budget(PICO9918_INST tms9918->vram.bytes, lastAddress, &tms9918->gpuWp,
+    lastAddress = run9900Budget(PICO9918_INST tms9918->vram.bytes, lastAddress,
                                 &TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL), budget, &tms9918->gpuStatus,
                                 &outOfBudget, !PICO9918_GPU_FLAT_MEM(tms9918));
 #else
     (void)budget;
-    lastAddress =
-      run9900(tms9918->vram.bytes, lastAddress, 0xFFFE, &TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL));
+    lastAddress = run9900(tms9918->vram.bytes, lastAddress, PICO9918_GPU_REGS(tms9918),
+                          &TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL));
 #endif
 
 #ifdef PICO_BUILD
@@ -549,9 +546,6 @@ void pico9918_gpu_init(PICO9918_INST_ONLY_ARG)
 #endif
 #if PICO9918_GPU_PAGED
   gpuFillDelta(PICO9918_INST pico9918_gpu_pages);
-#endif
-#if PICO9918_GPU_BUDGETED
-  tms9918->gpuWp = PICO9918_GPU_WORKSPACE;
 #endif
 }
 
@@ -624,20 +618,7 @@ uint16_t pico9918_gpu_pc(PICO9918_INST_ONLY_ARG)
   return tms9918->gpuAddress;
 }
 
-/** \brief see the header. Where the registers are now, which LWPI can have moved. */
-PICO9918_DLLEXPORT
-uint16_t pico9918_gpu_wp(PICO9918_INST_ONLY_ARG)
-{
-#if PICO9918_GPU_BUDGETED
-  const uint8_t armed = tms9918->restart;
-
-  return (armed && armed != PICO9918_GPU_RESUMING) ? PICO9918_GPU_WORKSPACE : tms9918->gpuWp;
-#else
-  return PICO9918_GPU_WORKSPACE;
-#endif
-}
-
-/** \brief see the header. The whole map the GPU addresses, workspace overflow included. */
+/** \brief see the header. The whole map the GPU addresses. */
 PICO9918_DLLEXPORT
 uint32_t pico9918_gpu_mem_size(void)
 {
@@ -651,8 +632,6 @@ uint32_t pico9918_gpu_mem_size(void)
 #if PICO9918_V9938_BASE
 uint8_t* pico9918_gpu_mem_at(PICO9918_INST_ARG uint32_t addr)
 {
-  if (addr > 0xFFFF) return &tms9918->vram.bytes[addr];
-
   return gpuPage(PICO9918_INST addr / PICO9918_GPU_PAGE_BYTES) + addr % PICO9918_GPU_PAGE_BYTES;
 }
 #endif
@@ -666,19 +645,17 @@ uint8_t pico9918_gpu_mem_value(PICO9918_INST_ARG uint32_t addr)
 #if PICO9918_V9938_BASE
   return *pico9918_gpu_mem_at(PICO9918_INST addr);
 #else
-  /* not vram.bytes: that array stops at 0xFFFF and the workspace overflow is past it */
-  return ((const uint8_t*)&tms9918->vram)[addr];
+  return tms9918->vram.bytes[addr];
 #endif
 }
 
-/** \brief see the header. R0-R15 as words at the workspace the program is using. */
+/** \brief see the header. R0-R15, big-endian words in the register file. */
 PICO9918_DLLEXPORT
 uint16_t pico9918_gpu_reg_value(PICO9918_INST_ARG uint8_t reg)
 {
-  const uint32_t at = pico9918_gpu_wp(PICO9918_INST_ONLY) + ((uint32_t)(reg & 0x0f) << 1);
+  const uint8_t* at = PICO9918_GPU_REGS(tms9918) + ((reg & 0x0f) << 1);
 
-  return (uint16_t)((pico9918_gpu_mem_value(PICO9918_INST at) << 8) |
-                    pico9918_gpu_mem_value(PICO9918_INST at + 1));
+  return (uint16_t)((at[0] << 8) | at[1]);
 }
 
 /** \brief see the header. The status between instructions, where one paces them. */
@@ -708,7 +685,7 @@ bool pico9918_gpu_step_n(PICO9918_INST_ARG uint32_t instructions)
     gpuTimeUs += PICO9918_HOST_TIME_US() - gpuStart;
 
     /* volatileHack clears it on the way in, so put it back for the next slice */
-    if (running) tms9918->restart = PICO9918_GPU_RESUMING;
+    if (running) tms9918->restart = 1;
   }
   reportedBack = !running;
 

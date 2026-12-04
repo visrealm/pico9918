@@ -78,6 +78,13 @@ class VdpAccess:
     def regs(self):
         return self.read(self.at(VRAM_REGISTERS), 64)
 
+    def gpu_regs(self):
+        """Where the GPU's R0-R15 live: a board's are one symbol in scratch RAM, a
+        library instance carries its own."""
+        if "pico9918_gpu_regs" in self.sym:
+            return self.sym["pico9918_gpu_regs"]
+        return self.inst + self.off["gpuRegs"]
+
     def palette(self, index, rgb):
         """rgb is 12-bit 0xRGB. PRAM holds 0xFRGB big-endian - pico9918.c
         byte-swaps defaultPalette on the way in."""

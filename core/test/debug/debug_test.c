@@ -210,11 +210,9 @@ int main(void)
   expectRegion("status-last", 0xb00f, PICO9918_DEBUG_READABLE | PICO9918_DEBUG_STATUS, 0xb010);
   expectRegion("gram4-first", 0xb010, PICO9918_DEBUG_READABLE | PICO9918_DEBUG_WRITABLE, size);
 #endif
-  expectRegion("wrksp-last", size - 1, PICO9918_DEBUG_READABLE | PICO9918_DEBUG_WRITABLE, size);
+  expectRegion("map-last", size - 1, PICO9918_DEBUG_READABLE | PICO9918_DEBUG_WRITABLE, size);
 
-  /* and the workspace overflow is inside the map, which is the whole reason the map is
-     not 64KB - R1-R15 live past 0xFFFF and a register pane has to reach them */
-  if (size <= 0x10000) fail("map-stops-at-64k", 0x10001, size);
+  if (size != 0x10000) fail("map-is-64k", 0x10000, size);
 
   /* 2. past the end terminates a walk rather than looping: 0 flags, end == addr */
   expectRegion("past-end", size, 0, size);
@@ -259,16 +257,6 @@ int main(void)
     if (got != (uint8_t)(0x5a + i)) fail("probe-value", (uint8_t)(0x5a + i), got);
     if (got != pico9918_gpu_mem_value(PICO9918_INST probes[i]))
       fail("probe-vs-scalar", got, pico9918_gpu_mem_value(PICO9918_INST probes[i]));
-  }
-
-  /* the workspace overflow reads through the span too, which walking vram.bytes cannot
-     do - that array stops at 0xFFFF */
-  ((uint8_t*)&tms9918->vram)[0x10000 + 4] = 0xa5;
-  {
-    uint8_t got = 0;
-
-    if (pico9918_debug_read(PICO9918_INST 0x10004, &got, 1) != 1) fail("wrksp-short", 1, 0);
-    if (got != 0xa5) fail("wrksp-value", 0xa5, got);
   }
 
   /* 5. a span crossing a region boundary is NOT short - only the write refuses windows,

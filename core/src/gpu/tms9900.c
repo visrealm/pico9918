@@ -16,9 +16,9 @@
  * CRU (LDCR, STCR, SBO, SBZ, TB) and CKON/CKOF/LREX are no-ops in both cores.
  *
  * Memory layout follows the existing GPU glue: a 64 KiB byte array that
- * stores TMS9900 words in big-endian order. The workspace pointer (WP) is a
- * byte address into that array and register access uses big-endian word
- * loads/stores.
+ * stores TMS9900 words in big-endian order. The sixteen registers are a
+ * separate 32 bytes in the same order and never part of that map - an F18A's
+ * are a register file, with no workspace pointer to move them.
  *
  * The interpreter stops when bit0 of the control byte at regx38 is cleared,
  * or when an IDLE instruction is executed, returning the current PC just like
@@ -143,9 +143,7 @@ static inline void set_flags_byte(Tms9900Cpu* cpu, uint8_t v)
  *   B       GPU status             1B     write-only, the low seven bits of SR2
  *   C-F     unimplemented          -      absent
  *
- * An absent read gives zero and an absent write is dropped, both as the part does. The
- * workspace does not come through here: on an F18A the registers are real, so the memory
- * this core parks them in at >FFFE is a window that answers nothing.
+ * An absent read gives zero and an absent write is dropped, both as the part does.
  */
 static const uint16_t gpu_window_base[16] = {0x0000, 0x0000, 0x0000, 0x0000, 0x4000, 0x5000, 0x6000, 0x7000,
                                              0x8000, 0x0000, 0xB00E, 0xB002, 0x0000, 0x0000, 0x0000, 0x0000};
@@ -234,41 +232,38 @@ static inline void watch_write(Tms9900Cpu* cpu, uint32_t addr)
 #define watch_write(cpu, addr) ((void)0)
 #endif
 
-/* Workspace address: WP + r*2 as uint32_t to handle WP=0xFFFE overflow
- * past the 64KB boundary into the workspace overflow area */
-static inline uint32_t wp_addr(Tms9900Cpu* cpu, uint8_t r)
+static inline uint8_t* reg_at(Tms9900Cpu* cpu, uint8_t r)
 {
-  return (uint32_t)cpu->wp + ((uint32_t)r << 1);
+  return cpu->regs + ((uint32_t)r << 1);
 }
 
-/* TRAP: not a substitute for rd16 - the workspace bypasses F18A translation and may
-   run past 64KB at WP >FFFE. memcpy, not a cast: the address carries no alignment. */
+/* memcpy, not a cast: the register file carries no alignment */
 #if (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) \
   || (defined(_MSC_VER) && !defined(__clang__))
-#define TMS9900_SWAP_WORKSPACE 1
+#define TMS9900_SWAP_REGS 1
 #endif
 
 static inline uint16_t get_reg(Tms9900Cpu* cpu, uint8_t r)
 {
-  uint32_t a = wp_addr(cpu, r);
-#if defined(TMS9900_SWAP_WORKSPACE)
+  const uint8_t* a = reg_at(cpu, r);
+#if defined(TMS9900_SWAP_REGS)
   uint16_t w;
-  memcpy(&w, cpu->mem + a, sizeof w);
+  memcpy(&w, a, sizeof w);
   return (uint16_t)((w >> 8) | (w << 8));
 #else
-  return (uint16_t)((cpu->mem[a] << 8) | cpu->mem[a + 1]);
+  return (uint16_t)((a[0] << 8) | a[1]);
 #endif
 }
 
 static inline void set_reg(Tms9900Cpu* cpu, uint8_t r, uint16_t v)
 {
-  uint32_t a = wp_addr(cpu, r);
-#if defined(TMS9900_SWAP_WORKSPACE)
-  uint16_t w = (uint16_t)((v >> 8) | (v << 8));
-  memcpy(cpu->mem + a, &w, sizeof w);
+  uint8_t* a = reg_at(cpu, r);
+#if defined(TMS9900_SWAP_REGS)
+  uint16_t w =(uint16_t)((v >> 8) | (v << 8));
+  memcpy(a, &w, sizeof w);
 #else
-  cpu->mem[a]     = (uint8_t)(v >> 8);
-  cpu->mem[a + 1] = (uint8_t)(v & 0xFF);
+  a[0] = (uint8_t)(v >> 8);
+  a[1] = (uint8_t)(v & 0xFF);
 #endif
 }
 
@@ -301,9 +296,9 @@ TMS9900_INLINE_HOT Operand decode_field(Tms9900Cpu* cpu, uint8_t field, uint8_t 
 
   switch (o.mode)
   {
-  case 0:                                                /* register direct */
-    if (is_byte) o.addr = (uint16_t)wp_addr(cpu, o.reg); /* high byte address */
-    if (load) o.val = is_byte ? cpu->mem[wp_addr(cpu, o.reg)] : get_reg(cpu, o.reg);
+  case 0: /* register direct, whose address is 2n as an F18A's is */
+    o.addr = (uint16_t)(o.reg << 1);
+    if (load) o.val = is_byte ? *reg_at(cpu, o.reg) : get_reg(cpu, o.reg);
     break;
   case 1: /* indirect - assembly word-aligns effective address for word ops */
     o.addr = get_reg(cpu, o.reg);
@@ -354,7 +349,7 @@ TMS9900_INLINE_HOT void store_operand(Tms9900Cpu* cpu, const Operand* o, uint16_
   {
     if (o->is_byte)
     {
-      cpu->mem[wp_addr(cpu, o->reg)] = (uint8_t)v;
+      *reg_at(cpu, o->reg) = (uint8_t)v;
     }
     else
     {
@@ -591,22 +586,20 @@ static inline int handle_immediate_system(Tms9900Cpu* cpu, uint16_t inst)
     cmp16(cpu, get_reg(cpu, dest_reg), imm);
     break;
   }
-  case 0x15: /* STWP - 0x02A0 - store WP into dest register */ set_reg(cpu, dest_reg, cpu->wp); break;
+  case 0x15: /* STWP - 0x02A0 - no workspace pointer, so a NOP as on an F18A */ break;
   case 0x16: /* STST - 0x02C0 - store ST into dest register */
     set_reg(cpu, dest_reg, (uint16_t)cpu->st << 8);
     break;
-  case 0x17: /* LWPI - 0x02E0 - load WP immediate (word-aligned) */ cpu->wp = fetchw(cpu) & 0xFFFE; break;
-  case 0x18:     /* LIMI - 0x0300 - load interrupt mask (skip imm word) */
-    fetchw(cpu); /* consume immediate, ignore (no interrupt mask in this core) */
+  case 0x17:     /* LWPI - 0x02E0 */
+  case 0x18:     /* LIMI - 0x0300 */
+    fetchw(cpu); /* no workspace pointer or interrupt mask: the immediate is skipped */
     break;
   case 0x1A: /* IDLE - 0x0340 - stop execution */ return 0;
   case 0x1C: /* RTWP - 0x0380 */
   {
-    /* Restore ST/PC/WP from R15/R14/R13 (offsets 30/28/26) of current workspace */
-    uint32_t owp = (uint32_t)cpu->wp;
-    cpu->st      = cpu->mem[owp + 30];
-    cpu->pc      = (uint16_t)((cpu->mem[owp + 28] << 8) | cpu->mem[owp + 29]) & 0xFFFE;
-    cpu->wp      = (uint16_t)((cpu->mem[owp + 26] << 8) | cpu->mem[owp + 27]) & 0xFFFE;
+    /* ST and PC from R15 and R14. R13 would be a workspace pointer, which an F18A has not got */
+    cpu->st = *reg_at(cpu, 15);
+    cpu->pc = get_reg(cpu, 14) & 0xFFFE;
     break;
   }
   case 0x1D: /* CKON - 0x03A0 */
@@ -627,31 +620,13 @@ static inline void handle_jump_single(Tms9900Cpu* cpu, uint16_t inst)
   uint8_t sub = (inst >> 6) & 0x1F; /* bits 10:6 */
   switch (sub)
   {
-  case 0x10: /* BLWP */
-  {
-    Operand s         = decode_operand(cpu, inst & 0x3F, 0);
-    uint32_t src_addr = wp_addr(cpu, inst & 0xF);
-    uint16_t new_wp   = s.val & 0xFFFE; /* the decoder already read it, from either place */
-    uint16_t old_wp = cpu->wp;
-    uint16_t old_pc = cpu->pc;
-    uint16_t old_st = cpu->st;
-    cpu->wp         = new_wp;
-
-    /* new workspace is always in normal address space (not overflow) */
-    wr16(cpu, (uint16_t)(new_wp + 26), old_wp);
-    wr16(cpu, (uint16_t)(new_wp + 28), old_pc);
-    wr16(cpu, (uint16_t)(new_wp + 30), (uint16_t)old_st << 8); /* ST→high byte, low byte=0 */
-    cpu->pc = (s.mode == 0) ? (uint16_t)((cpu->mem[src_addr + 2] << 8) | cpu->mem[src_addr + 3]) & 0xFFFE
-                            : rd16(cpu, (uint16_t)(s.addr + 2)) & 0xFFFE;
-
-    /* Assembly does NOT clear ST - new context inherits caller's flags */
+  case 0x10: /* BLWP - no workspace pointer, so a NOP as on an F18A, its operand still decoded */
+    decode_addr(cpu, inst & 0x3F, 0);
     break;
-  }
   case 0x11: /* B - branch to source operand address */
   {
-    Operand s       = decode_addr(cpu, inst & 0x3F, 0);
-    uint32_t target = (s.mode == 0) ? wp_addr(cpu, inst & 0xF) : (uint32_t)s.addr;
-    cpu->pc         = target & 0xFFFE;
+    Operand s = decode_addr(cpu, inst & 0x3F, 0);
+    cpu->pc   = s.addr & 0xFFFE;
     break;
   }
   case 0x12: /* X - execute instruction at source */
@@ -747,8 +722,7 @@ static inline void handle_jump_single(Tms9900Cpu* cpu, uint16_t inst)
   {
     Operand s = decode_addr(cpu, inst & 0x3F, 0);
     set_reg(cpu, 11, (uint16_t)cpu->pc);
-    uint32_t target = (s.mode == 0) ? wp_addr(cpu, inst & 0xF) : (uint32_t)s.addr;
-    cpu->pc         = target & 0xFFFE;
+    cpu->pc = s.addr & 0xFFFE;
     break;
   }
   case 0x1B: /* SWPB */
@@ -1052,8 +1026,7 @@ static inline void handle_f18a_stack(Tms9900Cpu* cpu, uint16_t inst)
       uint16_t new_sp = (uint16_t)(old_sp - 2);
       set_reg(cpu, 15, new_sp);
       wr16(cpu, old_sp, (uint16_t)cpu->pc); /* write at OLD sp, not new sp */
-      uint32_t target = (s.mode == 0) ? wp_addr(cpu, inst & 0xF) : (uint32_t)s.addr;
-      cpu->pc         = target & 0xFFFE;
+      cpu->pc = s.addr & 0xFFFE;
     }
     else
     { /* RET - read PC from R15+2 (OLD R15), then post-increment R15 by 2 */
@@ -1194,16 +1167,16 @@ static inline void handle_two_operand(Tms9900Cpu* cpu, uint16_t inst)
 }
 /* init decodes no memory, so the flat variant carries it for both */
 #if !defined(TMS9900_PERSONALITY) || TMS9900_PERSONALITY == 0
-void tms9900_init(Tms9900Cpu* cpu, uint8_t* mem, uint8_t* regx38, uint16_t pc, uint16_t wp)
+void tms9900_init(Tms9900Cpu* cpu, uint8_t* mem, uint8_t* regs, uint8_t* regx38, uint16_t pc)
 {
   cpu->mem    = mem;
+  cpu->regs   = regs;
   cpu->regx38 = regx38;
 #if PICO9918_V9938_BASE
   cpu->pages = NULL;
   cpu->delta = NULL;
 #endif
-  cpu->pc     = pc;
-  cpu->wp     = wp;
+  cpu->pc         = pc;
   cpu->st         = 0;
   cpu->f18aMemory = false;
 #if defined(TMS9900_WATCH_WRITES)

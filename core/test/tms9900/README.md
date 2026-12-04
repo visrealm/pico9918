@@ -19,7 +19,7 @@ Off a board there is no assembly core, so both passes run the portable one and e
 | Misc | SWPB, STST, STWP, X, LWPI, LIMI |
 | F18A PIX | BL address off a rounded row stride, the 16KB wrap, and a write to the pixel x selects |
 | Edge Cases | ADD overflow, SUB borrow, SLA overflow, NEG 0x8000, word alignment |
-| BLWP / RTWP | Context save/restore across workspace switch |
+| BLWP / RTWP | BLWP a NOP consuming its operand; RTWP's PC from R14 and ST from R15 |
 | Stress | Fibonacci(10) iterative loop |
 
 The jump conditions get their own group because they are where a hand-written core goes

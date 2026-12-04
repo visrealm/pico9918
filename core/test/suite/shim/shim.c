@@ -418,6 +418,7 @@ int main(void)
       printf("lockedMask %u\n", (unsigned)offsetof(struct pico9918_s, lockedMask));
       printf("palDirty %u\n", (unsigned)offsetof(struct pico9918_s, palDirty));
       printf("configDirty %u\n", (unsigned)offsetof(struct pico9918_s, configDirty));
+      printf("gpuRegs %u\n", (unsigned)offsetof(struct pico9918_s, gpuRegs));
 #if PICO9918_V9938_BASE
       printf("live.pram %u\n", (unsigned)offsetof(struct pico9918_s, live.pram));
       printf("live.registers %u\n", (unsigned)offsetof(struct pico9918_s, live.registers));

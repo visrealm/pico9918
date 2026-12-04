@@ -19,8 +19,7 @@ test of the two.
 AGT and EQ from the result, and the arithmetic and the shifts add C and OV, so
 `add_st`, `sub_st` and `shift_st` derive what a case must leave and the sweep checks
 every operand pair against that rather than against a table someone typed. Where the
-answer cannot be computed - what BLWP does with a context, where PIX puts a pixel -
-the case states it.
+answer cannot be computed - where PIX puts a pixel - the case states it.
 
 Three things about this core will mislead anyone reading a failure:
 
@@ -49,17 +48,13 @@ from suite.access.backend import backend_args, open_backend
 
 # All of it inside scoreboard.LOW_VRAM, so the board can show what it is doing while
 # it does it - `scoreboard.start` is given the span and checks. DATA is the only part
-# read back, so everything a case asserts about memory lives in it: results, the
-# subroutines a branch case calls, and the contexts BLWP builds.
+# read back, so everything a case asserts about memory lives in it: results and the
+# subroutines a branch case calls. The registers are their own file, outside the map.
 PROG, PROG_LEN = 0x0600, 0x0400
 DATA, DATA_LEN = 0x0A00, 0x0200
 SCRATCH = 0x0A00          # where a sweep leaves its results
-AUX = 0x0B00              # subroutines, vectors, and the workspaces they name
+AUX = 0x0B00              # subroutines and vectors
 STACK = 0x0B80            # R15 for the F18A stack ops, which grow downwards
-
-# WP is hardcoded 0xFFFE by the GPU loop, which puts R0 at the top of VRAM and
-# R1-R15 in the instance's `wrksp` overflow past 64KB. Both are readable.
-WP = 0xFFFE
 
 IDLE = 0x0340
 MARK = 0xDEAD             # a marker a taken jump leaves standing and CLR knocks down
@@ -99,6 +94,7 @@ class Asm:
     def idle(self):          return self.w(IDLE)
 
     def blwp(self, addr):    return self.w(0x0420, addr)
+    def rtwp(self):          return self.w(0x0380)
     def b_ind(self, r):      return self.w(0x0450 | r)
     def b_abs(self, addr):   return self.w(0x0460, addr)
     def x(self, r):          return self.w(0x0480 | r)
@@ -248,7 +244,7 @@ def Byte(addr):
 class Case:
     """One program, the state it starts from, and what it must leave behind.
 
-    `regs` seeds the workspace, `mem` seeds DATA, `regfile` seeds VDP registers, and
+    `regs` seeds the register file, `mem` seeds DATA, `regfile` seeds VDP registers, and
     `want` is every value checked after: registers by index, memory by address."""
 
     def __init__(self, name, code, regs=None, mem=None, want=None, regfile=None):
@@ -271,16 +267,16 @@ def execute(t, case):
         struct.pack_into(">H", data, addr - DATA, value & 0xFFFF)
     t.vram(DATA, bytes(data))
 
-    workspace = bytearray(32)
+    registers = bytearray(32)
     for reg, value in case.regs.items():
-        struct.pack_into(">H", workspace, reg * 2, value & 0xFFFF)
-    t.vram(WP, bytes(workspace))
+        struct.pack_into(">H", registers, reg * 2, value & 0xFFFF)
+    t.write(t.gpu_regs(), bytes(registers))
 
     for reg, value in case.regfile.items():
         t.reg(reg, value)
 
     gpu.spin(t, JOB)
-    return t.read(t.vdp + WP, 32), t.read(t.vdp + DATA, DATA_LEN)
+    return t.read(t.gpu_regs(), 32), t.read(t.vdp + DATA, DATA_LEN)
 
 
 def verify(t, case, fails):
@@ -533,13 +529,14 @@ def jumps():
 
 def misc():
     return [
-        Case("STWP", a().stwp(0).idle(), want={R(0): WP}),
+        Case("STWP is a NOP", a().li(0, 0x5A5A).stwp(0).idle(), want={R(0): 0x5A5A}),
         Case("STST", a().li(0, 0).ci(0, 0).stst(1).idle(), want={R(1): EQ << 8}),
         # X executes the word its operand holds, so an R0 holding an LI runs one and
         # the immediate that follows the X in the stream is the one that LI takes
         Case("X", a().li(0, 0x0202).x(0).w(0x9999).idle(), want={R(2): 0x9999}),
-        # LWPI moves the workspace, so what R5 means afterwards is a memory address
-        Case("LWPI", a().lwpi(AUX).li(5, 0x7777).idle(), want={M(AUX + 10): 0x7777}),
+        # no workspace pointer, as on an F18A: the immediate is eaten and nothing moves
+        Case("LWPI", a().lwpi(AUX).li(5, 0x7777).idle(),
+             want={R(5): 0x7777, M(AUX + 10): 0}),
         # there is no interrupt mask here, but the immediate still has to be eaten:
         # a LIMI that left it would execute its own operand as an instruction
         Case("LIMI", a().limi(3).li(0, 0x1234).idle(), want={R(0): 0x1234}),
@@ -609,20 +606,19 @@ def pix():
 
 
 def blwp():
-    """BLWP takes a two-word vector - a new WP and a new PC - and saves the old WP,
-    PC and ST into R13, R14 and R15 of the context it has just entered. RTWP puts all
-    three back. ST lands in the high byte of R15, which is where STST puts it too."""
-    new_wp, entry = AUX + 0x20, AUX + 0x40
+    """As on an F18A, BLWP is a NOP that still consumes its operand, and RTWP is a
+    branch: PC from R14, ST from the high byte of R15."""
+    entry = AUX + 0x40
     return [
-        Case("BLWP / RTWP",
+        Case("BLWP is a NOP",
              a().blwp(AUX).li(0, 0x1111).idle(),
-             mem={AUX: new_wp, AUX + 2: entry,
-                  entry: 0x0203, entry + 2: 0xD0AE, entry + 4: 0x0380},
-             want={R(0): 0x1111,
-                   M(new_wp + 6): 0xD0AE,
-                   M(new_wp + 26): WP,
-                   M(new_wp + 28): BODY + 4,
-                   M(new_wp + 30): EQ << 8}),
+             mem={AUX: AUX + 0x20, AUX + 2: entry,
+                  entry: 0x0203, entry + 2: 0xD0AE, entry + 4: IDLE},
+             want={R(0): 0x1111, R(3): 0}),
+        Case("RTWP",
+             a().li(14, entry).li(15, EQ << 8).rtwp().li(0, MARK).idle(),
+             mem={entry: 0x02C1, entry + 2: IDLE},
+             want={R(0): 0, R(1): EQ << 8}),
     ]
 
 

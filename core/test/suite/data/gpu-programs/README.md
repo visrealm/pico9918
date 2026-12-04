@@ -7,7 +7,7 @@ triggered, and what it draws is compared against a frozen reference in
 
 A program covers what no register write can. It executes on the same core the
 firmware runs a host's GPU code on, reaches the VDP register file through the GPU's
-`>6000` window, and uses the F18A's hidden workspace at `>FFFE` - so a program that
+`>6000` window, and uses the F18A's internal register file - so a program that
 draws the right picture is a statement about the instruction core, the register
 window and the renderer together.
 

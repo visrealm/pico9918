@@ -17,7 +17,7 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 1. Parity is **ODD**: P=4 for an odd bit-count.
 2. Mode-2 with reg=0 is absolute `@address` - skip the add entirely.
 3. STST stores `st << 8`: ST lives in the HIGH byte of a TMS word.
-4. BLWP must not store ST as `wr16(st << 8)` - that zeroes the low byte of the R15 slot.
+4. (retired with the workspace pointer: BLWP no longer stores ST)
 5. CLR and SETO do **not** update flags.
 6. A JMP self-loop (disp == -2) exits like IDLE.
 7. Stack convention: the address is OLD R15 (pre-decrement) for PUSH and CALL, OLD+2 for POP and RET.
@@ -29,16 +29,15 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 13. CMP (the C instruction) takes its operands as `cmp16(src, dst)`.
 14. ABS computes `set_flags_word` on the ORIGINAL value, not the negated result.
 15. ABS flags, NEG of 0x8000, and overflow detection each have their own case.
-16. BLWP mode-0 double-dereferences: read from the workspace address, not `mem[reg_value]`.
-17. BLWP does **not** clear ST. The assembly leaves it alone.
-18. B/BL/CALL mode-0 branch to the WORKSPACE ADDRESS, not the register value.
+16. There is no workspace pointer: the registers are a file outside the map, as an F18A's are.
+    LWPI, STWP and BLWP are NOPs - LWPI still skips its immediate and BLWP still decodes its
+    operand, so neither runs data as code.
+17. RTWP restores PC from R14 and ST from R15 only; R13 would be a workspace pointer.
+18. B/BL/CALL mode-0 branch to 2n, the register's address on an F18A, not the register value.
 19. X mode-0 double-dereferences: the register value IS the instruction, not a pointer to it.
 20. **Two-operand src/dst are the opposite way round to the obvious reading:** source is bits 5:0, destination is bits 11:6.
 21. SRC's rotation formula is not the naive one - see the shift/rotate table below.
-22. BLWP context save ORDERING: read new_wp, save old WP/PC/ST into the new
-    workspace, and only then read new_pc from `[source+2]`. Reading new_pc first is
-    wrong: if the new workspace's R13-R15 (`new_wp+26..31`) overlaps the BLWP vector,
-    the saved context must overwrite the new PC BEFORE it is read.
+22. (retired with the workspace pointer: BLWP no longer saves a context)
 23. `cpu->st` is uint16_t in C and byte-sized in the assembly - every flag operation
     must produce a value <= 0xFF.
 
@@ -50,7 +49,7 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 
 | Area | Assembly | C | Match |
 |------|----------|---|-------|
-| Entry point register setup | R8=mem, R9=regx38, R3=PC, R11=mem+WP, R1=0 | `tms9900_init` sets mem, regx38, pc, wp, st=0 | ✓ |
+| Entry point register setup | R8=mem, R9=regx38, R3=PC, R11=registers, R1=0 | `tms9900_init` sets mem, regs, regx38, pc, st=0 | ✓ |
 | Main loop control | `LDRB [R9]; LSRS #1; BCC IDLE` | `while (*regx38 & 1)` | ✓ |
 | Instruction fetch | `LDRH [R8,R3]; ADDS R3,#2; UXTH R3` | `fetchw()` reads BE word, PC+=2 | ✓ |
 | PC return on stop | Stores R3 to RETCODE, returns via R0 | `return cpu->pc` | ✓ |
@@ -76,7 +75,7 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 
 | Mode | Assembly | C | Match |
 |------|----------|---|-------|
-| 0 (register) | `ADD R5,R11` → R5 = WP+reg*2 | `o.addr = wp+reg*2; o.val = get_reg(reg)` | ✓ |
+| 0 (register) | `ADD R5,R11` → R5 = regs+reg*2 | `o.addr = reg*2; o.val = get_reg(reg)` | ✓ |
 | 1 (indirect) | Read reg value, word-align, add R8 | `o.addr = get_reg(reg) & 0xFFFE` | ✓ |
 | 2 (indexed) | Fetch imm, add reg (skip if reg==0), word-align | `ea = (reg==0) ? offset : get_reg(reg)+offset; ea &= 0xFFFE` | ✓ |
 | 3 (auto-inc) | Read reg, increment by 2, word-align old value | `raw = get_reg(reg); set_reg(reg, raw+2); o.addr = raw & 0xFFFE` | ✓ |
@@ -95,11 +94,11 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 
 | Area | Assembly | C | Match |
 |------|----------|---|-------|
-| Mode 0 source | `LDRB [WP+reg*2]` (high byte) | `rd8(mem, wp+reg*2)` | ✓ |
+| Mode 0 source | `LDRB [regs+reg*2]` (high byte) | `*reg_at(reg)` | ✓ |
 | Mode 1 source | Read reg value, NO word-align, `LDRB` | `o.addr = get_reg(reg)` (no align) | ✓ |
 | Mode 2 source | Fetch imm, add reg (skip if 0), NO align | Same, no align for byte | ✓ |
 | Mode 3 source | Increment by 1 (byte), NO align | `inc = 1`, no align | ✓ |
-| Mode 0 dest | `ADD R6,R11` (WP+D*2) | Same | ✓ |
+| Mode 0 dest | `ADD R6,R11` (regs+D*2) | Same | ✓ |
 | Mode 1 dest | Read reg, NO align | Same | ✓ |
 | Mode 2 dest | Fetch, add reg, NO align | Same | ✓ |
 | Mode 3 dest | Increment by 1, NO align | Same | ✓ |
@@ -117,8 +116,8 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 
 | Mode | Assembly | C | Match |
 |------|----------|---|-------|
-| 0 word | `STRH` at WP+reg*2 (LE) | `set_reg(reg, v)` (BE) | ✓ |
-| 0 byte | `STRB` at WP+reg*2 (high byte) | `wr8(mem, wp+reg*2, v)` | ✓ |
+| 0 word | `STRH` at regs+reg*2 (LE) | `set_reg(reg, v)` (BE) | ✓ |
+| 0 byte | `STRB` at regs+reg*2 (high byte) | `*reg_at(reg) = v` | ✓ |
 | Non-0 word | `STRH` at effective addr | `wr16(mem, addr, v)` | ✓ |
 | Non-0 byte | `STRB` at effective addr | `wr8(mem, addr, v)` | ✓ |
 
@@ -157,19 +156,19 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 | ANDI (0x0240) | 0x12 | Fetch imm, AND, set_reg, flags | ✓ |
 | ORI (0x0260) | 0x13 | Fetch imm, OR, set_reg, flags | ✓ |
 | CI (0x0280) | 0x14 | Fetch imm, cmp16(reg_val, imm) - operand order verified | ✓ |
-| STWP (0x02A0) | 0x15 | Stores WP offset (R11-R8 in asm) | ✓ |
+| STWP (0x02A0) | 0x15 | NOP | ✓ |
 | STST (0x02C0) | 0x16 | `STRH R1` stores ST in high byte; C uses `st << 8` | ✓ |
-| LWPI (0x02E0) | 0x17 | Fetch imm, word-align, set WP | ✓ |
+| LWPI (0x02E0) | 0x17 | NOP; skip immediate word (PC += 2) | ✓ |
 | LIMI (0x0300) | 0x18 | Skip immediate word (PC += 2) | ✓ |
 | IDLE (0x0340) | 0x1A | Return PC, exit loop | ✓ |
-| RTWP (0x0380) | 0x1C | Restore ST from byte at WP+30, PC from WP+28, WP from WP+26 | ✓ |
+| RTWP (0x0380) | 0x1C | Restore ST from R15's high byte, PC from R14 | ✓ |
 
 ### Single-Operand Instructions (0x0400-0x07FF)
 
 | Instruction | Verified Areas | Match |
 |-------------|----------------|-------|
-| BLWP (0x0400) | Mode-0 reads from workspace addr; context save order fixed this session | ✓ |
-| B (0x0440) | Mode-0 branches to workspace address; other modes use effective addr | ✓ |
+| BLWP (0x0400) | NOP; the operand is still decoded, so its words are skipped | ✓ |
+| B (0x0440) | Mode-0 branches to 2n; other modes use effective addr | ✓ |
 | X (0x0480) | Mode-0 uses register value AS instruction; others read from memory | ✓ |
 | CLR (0x04C0) | No flag update (matches assembly) | ✓ |
 | NEG (0x0500) | st&=0x06; 0x8000→OV+flags; 0→carry; else negate+store+flags | ✓ |
@@ -290,7 +289,7 @@ Each entry is the rule the C core must satisfy, not a suggestion.
 | Instruction | Verified Areas | Match |
 |-------------|----------------|-------|
 | RET (0x0C00-0x0C7F) | Read PC from R15+2 (new SP), increment R15 by 2 | ✓ |
-| CALL (0x0C80-0x0CFF) | Write PC at OLD R15, decrement R15 by 2, branch to source (mode-0 uses workspace addr) | ✓ |
+| CALL (0x0C80-0x0CFF) | Write PC at OLD R15, decrement R15 by 2, branch to source (mode-0 uses 2n) | ✓ |
 | PUSH (0x0D00-0x0DFF) | Write value at OLD R15, decrement R15 by 2 | ✓ |
 | POP (0x0F00-0x0FFF) | Increment R15 by 2, read value from new R15, store to dest | ✓ |
 
@@ -306,8 +305,8 @@ but a core that narrows these turns a RET into a CALL, which does not fail visib
 | Area | Assembly | C | Match |
 |------|----------|---|-------|
 | Endianness | ARM LE loads + REV16 for BE conversion | `rd16`/`wr16` do manual BE access | ✓ |
-| Address wrapping | R11 = absolute pointer; may exceed 64KB bounds | uint16_t arithmetic wraps naturally | ✓ |
-| WP=0xFFFE | R1 at 0x0000 (wraps); assembly may read out-of-bounds on ARM | C wraps via uint16_t cast | ✓ |
+| Address wrapping | PC and effective addresses wrap at 64KB | uint16_t arithmetic wraps naturally | ✓ |
+| Registers | R11 = the register file, outside the map | `cpu->regs`, outside the map | ✓ |
 | Byte access | `LDRB`/`STRB` at exact address | `rd8`/`wr8` at exact address | ✓ |
 | Word access | `LDRH`/`STRH` (LE) at word-aligned address | `rd16`/`wr16` (BE) at word-aligned address | ✓ |
 

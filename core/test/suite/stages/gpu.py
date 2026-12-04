@@ -20,8 +20,8 @@ VRAM image and asks what the renderer makes of it. A GPU program is handed a bla
 VDP and writes both itself, so what goes in is a few hundred bytes and a start
 address, and what comes out is a picture that took up to twenty-three million
 TMS9900 instructions to produce. That covers the GPU the way no register write can:
-the whole instruction set, the VDP register file at >6000, and the F18A's hidden
-workspace at >FFFE.
+the whole instruction set, the VDP register file at >6000, and the F18A's internal
+register file.
 
 **Two numbers, and only one of them is the test.** The picture is compared against
 a frozen reference, byte for byte, the same way a scene is - that is the assertion.

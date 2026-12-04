@@ -13,8 +13,7 @@
  * Each test prints its name BEFORE running so a hang is immediately
  * identifiable from the output.
  *
- * Memory layout:
- *   0x0000 - workspace (WP=0x0000, registers R0..R15 at offsets 0..30)
+ * Memory layout (the registers are a separate file, outside it):
  *   0x0100 - test program
  *   0x0200 - scratch / indirect target area
  */
@@ -33,20 +32,19 @@
    of running here at all: on a board these cases are a cross-check, and off it they
    are the only per-instruction test the portable core gets. */
 #ifdef PICO_BUILD
-extern uint16_t run9900(uint8_t* memory, uint16_t pc, uint16_t wp, uint8_t* regx38);
+extern uint16_t run9900(uint8_t* memory, uint16_t pc, uint8_t* regs, uint8_t* regx38);
 #endif
 
 
 /* -------------------------------------------------------------------------
  * Memory layout constants
  * ---------------------------------------------------------------------- */
-#define MEM_SIZE  (0x10000u + 36)
-#define WP        0xFFFEu
+#define MEM_SIZE  0x10000u
 #define PROG      0x0100u
 #define SCRATCH   0x0200u
-#define REG(r)    ((uint32_t)(WP + (r) * 2u))
 
 static _Alignas(4) uint8_t mem[MEM_SIZE];
+static _Alignas(4) uint8_t regs[32];
 
 static int total  = 0;
 static int passed = 0;
@@ -74,6 +72,11 @@ static inline uint16_t r16(uint32_t addr)
   return (uint16_t)((mem[addr] << 8) | mem[addr + 1]);
 }
 
+static inline uint16_t reg16(int r)
+{
+  return (uint16_t)((regs[r * 2] << 8) | regs[r * 2 + 1]);
+}
+
 /* -------------------------------------------------------------------------
  * Test runner
  *
@@ -81,12 +84,15 @@ static inline uint16_t r16(uint32_t addr)
  * ---------------------------------------------------------------------- */
 
 /* Reset mem and set registers from array (pass NULL for all-zero) */
-static void setup(const uint16_t* regs)
+static void setup(const uint16_t* init)
 {
   memset(mem, 0, sizeof(mem));
-  if (regs) {
-    for (int i = 0; i < 16; i++)
-      w16(REG(i), regs[i]);
+  memset(regs, 0, sizeof(regs));
+  if (init) {
+    for (int i = 0; i < 16; i++) {
+      regs[i * 2]     = (uint8_t)(init[i] >> 8);
+      regs[i * 2 + 1] = (uint8_t)init[i];
+    }
   }
 }
 
@@ -103,7 +109,7 @@ static void run_asm(void)
 {
 #ifdef PICO_BUILD
   mem[0x6038] = 1;
-  run9900(mem, PROG, WP, &mem[0x6038]);
+  run9900(mem, PROG, regs, &mem[0x6038]);
 #else
   run_c();
   /* That was the C core, and every case runs run_c() as its second pass, so the
@@ -121,7 +127,7 @@ static void run_c(void)
 {
   Tms9900Cpu cpu;
   mem[0x6038] = 1;
-  tms9900_init(&cpu, mem, &mem[0x6038], PROG, WP);
+  tms9900_init(&cpu, mem, regs, &mem[0x6038], PROG);
   cpu.f18aMemory = f18aMemory;
 #if PICO9918_V9938_BASE
   static const uint16_t base[16] = {0, 0, 0, 0, 0x4000, 0x5000, 0x6000, 0x7000,
@@ -154,7 +160,7 @@ static void check(const char* label, int ok, const char* detail)
     if (indepPass) indepFailed++;
     printf("    FAIL: %s - %s\n", label, detail);
     printf("          regs:");
-    for (int i = 0; i < 8; i++) printf(" R%d=%04X", i, r16(REG(i)));
+    for (int i = 0; i < 8; i++) printf(" R%d=%04X", i, reg16(i));
     printf("\n");
   }
 }
@@ -163,7 +169,7 @@ static void check(const char* label, int ok, const char* detail)
 static char _det[128];
 
 #define CHECK_REG(lbl, reg, expected) do { \
-  uint16_t _v = r16(REG(reg)); \
+  uint16_t _v = reg16(reg); \
   if (_v == (expected)) { check(lbl, 1, ""); } \
   else { snprintf(_det,sizeof(_det),"R%d=%04X expected %04X",reg,_v,(uint16_t)(expected)); check(lbl,0,_det); } \
 } while(0)
@@ -355,10 +361,10 @@ static void test_arithmetic(void)
   setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("ADD carry result", 1, 0);
   setup(NULL); load_prog(p,n); run_c();   CHECK_REG("ADD carry result", 1, 0);
   /* carry bit = 0x10 (C flag) in stst word */
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X C-bit missing",st);
     check("ADD carry flag [ASM]", (st&0x1000)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X C-bit missing",st);
     check("ADD carry flag [C]",   (st&0x1000)!=0, _det); }
 
@@ -449,10 +455,10 @@ static void test_arithmetic(void)
   n=0; li(p,&n,0,1); li(p,&n,1,2); li(p,&n,2,0); div_op(p,&n,2,0); stst(p,&n,3); emit(p,&n,IDLE);
   setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("DIV/0 hi", 0, 1); CHECK_REG("DIV/0 lo", 1, 2);
   setup(NULL); load_prog(p,n); run_c();   CHECK_REG("DIV/0 hi", 0, 1); CHECK_REG("DIV/0 lo", 1, 2);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(3));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((3));
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("DIV/0 OV [ASM]", (st&0x0800)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(3));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((3));
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("DIV/0 OV [C]",   (st&0x0800)!=0, _det); }
 
@@ -460,10 +466,10 @@ static void test_arithmetic(void)
   n=0; li(p,&n,0,5); li(p,&n,1,0); li(p,&n,2,4); div_op(p,&n,2,0); stst(p,&n,3); emit(p,&n,IDLE);
   setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("DIV OV hi", 0, 5); CHECK_REG("DIV OV lo", 1, 0);
   setup(NULL); load_prog(p,n); run_c();   CHECK_REG("DIV OV hi", 0, 5); CHECK_REG("DIV OV lo", 1, 0);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(3));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((3));
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("DIV wide OV [ASM]", (st&0x0800)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(3));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((3));
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("DIV wide OV [C]",   (st&0x0800)!=0, _det); }
 
@@ -472,10 +478,10 @@ static void test_arithmetic(void)
   n=0; li(p,&n,0,0x8000); neg(p,&n,0); stst(p,&n,1); emit(p,&n,IDLE);
   setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("NEG 0x8000 result", 0, 0x8000);
   setup(NULL); load_prog(p,n); run_c();   CHECK_REG("NEG 0x8000 result", 0, 0x8000);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("NEG 0x8000 OV [ASM]", (st&0x0800)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("NEG 0x8000 OV [C]",   (st&0x0800)!=0, _det); }
 }
@@ -536,10 +542,10 @@ static void test_logical(void)
   /* COC - EQ set if (src & dst)==src */
   printf("  COC R0,R1 (match)\n");
   n=0; li(p,&n,0,0x0F0F); li(p,&n,1,0xFFFF); coc(p,&n,0,1); stst(p,&n,2); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("COC EQ [ASM]", (st&0x2000)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("COC EQ [C]",   (st&0x2000)!=0, _det); }
 
@@ -547,19 +553,19 @@ static void test_logical(void)
      complement of COC above, and the only other instruction in that group. */
   printf("  CZC R0,R1 (all clear)\n");
   n=0; li(p,&n,0,0x00FF); li(p,&n,1,0xFF00); czc(p,&n,0,1); stst(p,&n,2); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("CZC EQ [ASM]", (st&0x2000)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("CZC EQ [C]",   (st&0x2000)!=0, _det); }
 
   printf("  CZC R0,R1 (one bit set)\n");
   n=0; li(p,&n,0,0x00FF); li(p,&n,1,0xFF01); czc(p,&n,0,1); stst(p,&n,2); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit should be clear",st);
     check("CZC not EQ [ASM]", (st&0x2000)==0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit should be clear",st);
     check("CZC not EQ [C]",   (st&0x2000)==0, _det); }
 
@@ -579,10 +585,10 @@ static void test_logical(void)
   /* CB (compare byte) - sets EQ when high bytes match */
   printf("  CB R0,R1 (equal)\n");
   n=0; li(p,&n,0,0xAA00); li(p,&n,1,0xAAFF); cb_rr(p,&n,0,1); stst(p,&n,2); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("CB EQ [ASM]", (st&0x2000)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(2));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16((2));
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("CB EQ [C]",   (st&0x2000)!=0, _det); }
 }
@@ -625,10 +631,10 @@ static void test_shifts(void)
   /* SLA overflow flag */
   printf("  SLA overflow (0x4000<<1)\n");
   n=0; li(p,&n,0,0x4000); sla(p,&n,0,1); stst(p,&n,1); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("SLA OV [ASM]", (st&0x0800)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X OV-bit missing",st);
     check("SLA OV [C]",   (st&0x0800)!=0, _det); }
 }
@@ -801,18 +807,17 @@ static void test_misc(void)
   /* STST */
   printf("  STST R0 (after EQ)\n");
   n=0; li(p,&n,0,5); ci(p,&n,0,5); stst(p,&n,1); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_asm(); { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("STST EQ [ASM]", (st&0x2000)!=0, _det); }
-  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=r16(REG(1));
+  setup(NULL); load_prog(p,n); run_c();   { uint16_t st=reg16(1);
     snprintf(_det,sizeof(_det),"ST=%04X EQ-bit missing",st);
     check("STST EQ [C]",   (st&0x2000)!=0, _det); }
 
-  /* STWP */
-  printf("  STWP R0\n");
-  n=0; stwp(p,&n,0); emit(p,&n,IDLE);
-  setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("STWP", 0, WP);
-  setup(NULL); load_prog(p,n); run_c();   CHECK_REG("STWP", 0, WP);
+  printf("  STWP R0 (a NOP)\n");
+  n=0; li(p,&n,0,0x5A5A); stwp(p,&n,0); emit(p,&n,IDLE);
+  setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("STWP", 0, 0x5A5A);
+  setup(NULL); load_prog(p,n); run_c();   CHECK_REG("STWP", 0, 0x5A5A);
 
   /* X - the operand's VALUE is the instruction. R5 holds INC R0 (0x0580), so a core
      that executed it correctly increments R0 without ever fetching 0x0580 from the
@@ -822,14 +827,12 @@ static void test_misc(void)
   setup(NULL); load_prog(p,n); run_asm(); CHECK_REG("X INC R0", 0, 6);
   setup(NULL); load_prog(p,n); run_c();   CHECK_REG("X INC R0", 0, 6);
 
-  /* LWPI - the following LI has to land in the NEW workspace, so this checks the
-     register file moved rather than just that a word was consumed. */
-  printf("  LWPI (register file moves)\n");
-  n=0; lwpi(p,&n,SCRATCH); li(p,&n,0,0x1234); stwp(p,&n,1); emit(p,&n,IDLE);
+  printf("  LWPI (immediate consumed, registers stay put)\n");
+  n=0; lwpi(p,&n,SCRATCH); li(p,&n,0,0x1234); emit(p,&n,IDLE);
   setup(NULL); load_prog(p,n); run_asm();
-    CHECK_MEM16("LWPI new R0", SCRATCH, 0x1234); CHECK_MEM16("LWPI WP", SCRATCH+2, SCRATCH);
+    CHECK_REG("LWPI then LI", 0, 0x1234); CHECK_MEM16("LWPI no move", SCRATCH, 0);
   setup(NULL); load_prog(p,n); run_c();
-    CHECK_MEM16("LWPI new R0", SCRATCH, 0x1234); CHECK_MEM16("LWPI WP", SCRATCH+2, SCRATCH);
+    CHECK_REG("LWPI then LI", 0, 0x1234); CHECK_MEM16("LWPI no move", SCRATCH, 0);
 
   /* LIMI - this core has no interrupt mask, so the only thing it can get wrong is the
      immediate word: consume it and the LI below runs, fetch it as an opcode and the
@@ -879,51 +882,41 @@ static void test_blwp(void)
   printf("\n=== BLWP/RTWP ===\n");
   uint8_t p[MAX_PROG*4]; uint16_t n;
 
-  /*
-   * Layout within p[] placed at PROG:
-   *   [0x00] BLWP @vec         (4 bytes)
-   *   [0x04] LI R0,0x1111      (4 bytes)  <- return lands here
-   *   [0x08] IDLE
-   *   [0x10] vec_lo: new_wp    (2 bytes)
-   *   [0x12] vec_hi: sub_entry (2 bytes)
-   *   [0x20] new workspace (32 bytes)
-   *   [0x40] sub: LI R3,0xD0AE; RTWP
-   */
-  uint16_t vec_off     = 0x10;
-  uint16_t new_wp_off  = 0x20; /* new workspace within p[] */
-  uint16_t sub_off     = 0x40;
+  uint16_t vec_off  = 0x10;
+  uint16_t sub_off  = 0x40;
+  uint16_t sub_addr = PROG + sub_off;
 
-  uint16_t vec_addr    = PROG + vec_off;
-  uint16_t new_wp_addr = PROG + new_wp_off;
-  uint16_t sub_addr    = PROG + sub_off;
-
+  printf("  BLWP @vec (a NOP, operand consumed)\n");
   memset(p, 0, sizeof(p));
   n = 0;
-  blwp(p, &n, vec_addr);    /* BLWP @vec */
-  li(p, &n, 0, 0x1111);     /* after return: R0=0x1111 */
+  blwp(p, &n, PROG + vec_off);
+  li(p, &n, 0, 0x1111);
   emit(p, &n, IDLE);
-
-  /* vector: new_wp, then sub_entry */
-  p[vec_off]   = (uint8_t)(new_wp_addr >> 8);
-  p[vec_off+1] = (uint8_t)(new_wp_addr & 0xFF);
   p[vec_off+2] = (uint8_t)(sub_addr >> 8);
   p[vec_off+3] = (uint8_t)(sub_addr & 0xFF);
-
-  /* subroutine at sub_off */
   n = sub_off;
-  li(p, &n, 3, 0xD0AE);  /* in new workspace: R3 = 0xD0AE */
+  li(p, &n, 3, 0xD0AE);
+  emit(p, &n, IDLE);
+  setup(NULL); load_prog(p, n); run_asm();
+  CHECK_REG("BLWP then LI", 0, 0x1111); CHECK_REG("BLWP no call", 3, 0);
+  setup(NULL); load_prog(p, n); run_c();
+  CHECK_REG("BLWP then LI", 0, 0x1111); CHECK_REG("BLWP no call", 3, 0);
+
+  printf("  RTWP (PC from R14, ST from R15)\n");
+  memset(p, 0, sizeof(p));
+  n = 0;
+  li(p, &n, 14, sub_addr | 1);
+  li(p, &n, 15, 0x2000);
   rtwp(p, &n);
-
-  uint16_t prog_len = n;
-  printf("  BLWP/RTWP\n");
-
-  setup(NULL); load_prog(p, prog_len);
-  run_asm();
-  CHECK_REG("BLWP/RTWP R0 after return [ASM]", 0, 0x1111);
-
-  setup(NULL); load_prog(p, prog_len);
-  run_c();
-  CHECK_REG("BLWP/RTWP R0 after return [C]", 0, 0x1111);
+  li(p, &n, 0, 0xDEAD);
+  emit(p, &n, IDLE);
+  n = sub_off;
+  stst(p, &n, 1);
+  emit(p, &n, IDLE);
+  setup(NULL); load_prog(p, n); run_asm();
+  CHECK_REG("RTWP PC", 0, 0); CHECK_REG("RTWP ST", 1, 0x2000);
+  setup(NULL); load_prog(p, n); run_c();
+  CHECK_REG("RTWP PC", 0, 0); CHECK_REG("RTWP ST", 1, 0x2000);
 }
 
 /*

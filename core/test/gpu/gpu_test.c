@@ -103,7 +103,7 @@ static void loadDmaProgram(void)
 
 /*
  *   LWPI >2800        02E0 2800
- *   LI   R0, >BEEF    0200 BEEF     lands at >2800, which is R0 of the new workspace
+ *   LI   R0, >BEEF    0200 BEEF     lands in the register file: LWPI is a NOP, as on an F18A
  *   IDLE              0340
  */
 static void loadWorkspaceProgram(void)
@@ -114,8 +114,7 @@ static void loadWorkspaceProgram(void)
 
   tms9918->vram.bytes[NEW_WP]     = 0;
   tms9918->vram.bytes[NEW_WP + 1] = 0;
-  ((uint8_t*)&tms9918->vram)[0x10000 + 0]      = 0;
-  tms9918->vram.bytes[PICO9918_GPU_WORKSPACE] = 0;
+  pico9918_debug_gpu_set_reg_value(PICO9918_INST 0, 0);
 }
 
 /*
@@ -128,10 +127,8 @@ static void loadEchoProgram(void)
 
   for (unsigned i = 0; i < sizeof(program); ++i) tms9918->vram.bytes[PROGRAM_AT + i] = program[i];
 
-  tms9918->vram.bytes[RESULT_AT]                  = 0;
-  tms9918->vram.bytes[RESULT_AT + 1]              = 0;
-  tms9918->vram.bytes[PICO9918_GPU_WORKSPACE]     = 0;
-  tms9918->vram.bytes[PICO9918_GPU_WORKSPACE + 1] = 0;
+  tms9918->vram.bytes[RESULT_AT]     = 0;
+  tms9918->vram.bytes[RESULT_AT + 1] = 0;
 }
 
 /*
@@ -242,15 +239,11 @@ int main(void)
   pico9918_gpu_step_n(PICO9918_INST 1000);
   if (result() != MARKER) fail("host-driven", MARKER, result());
 
-  /* the program left >BEEF in R0, which is the last word of the map, and R1 is above it
-     in the workspace overflow - so reading either through the 16-bit map cannot work */
+  /* the program left >BEEF in R0, which is in the register file and not the map */
   if (pico9918_gpu_reg_value(PICO9918_INST 0) != MARKER)
     fail("gpu-r0", MARKER, pico9918_gpu_reg_value(PICO9918_INST 0));
-
-  ((uint8_t*)&tms9918->vram)[0x10000 + 0] = 0x12;
-  ((uint8_t*)&tms9918->vram)[0x10000 + 1] = 0x34;
-  if (pico9918_gpu_reg_value(PICO9918_INST 1) != 0x1234)
-    fail("gpu-r1", 0x1234, pico9918_gpu_reg_value(PICO9918_INST 1));
+  if (pico9918_gpu_mem_value(PICO9918_INST 0xfffe) == (MARKER >> 8))
+    fail("gpu-r0-in-map", 0, MARKER >> 8);
 
   /* the accessor publishes what STST stored, bit for bit - a non-zero check cannot see
      the two disagreeing by the eight places the low-byte storage sits at */
@@ -316,40 +309,24 @@ int main(void)
   arm();
   if (result() != 0) fail("cleared-rate-ran", 0, result());
 
-  /* 8. a workspace the program moved has to survive the slice that stopped after it.
-        Both legs run the same three instructions; the stepped one stops between every
-        pair, which is the only place the workspace can be dropped. */
+  /* 8. LWPI consumes its immediate and moves nothing, in one slice or stepped: the LI
+        after it reaches the register file, and the would-be workspace is untouched. */
   for (int stepped = 0; stepped < 2; ++stepped)
   {
-    const char* leg = stepped ? "wp-stepped" : "wp-one-slice";
-
     loadWorkspaceProgram();
     arm();
-
-    if (pico9918_gpu_wp(PICO9918_INST_ONLY) != PICO9918_GPU_WORKSPACE)
-      fail("wp-armed", PICO9918_GPU_WORKSPACE, pico9918_gpu_wp(PICO9918_INST_ONLY));
 
     if (stepped)
       while (pico9918_gpu_step_n(PICO9918_INST 1)) { }
     else
       pico9918_gpu_step_n(PICO9918_INST 1000);
 
-    if (pico9918_gpu_wp(PICO9918_INST_ONLY) != NEW_WP)
-      fail(leg, NEW_WP, pico9918_gpu_wp(PICO9918_INST_ONLY));
-
-    expect(stepped ? "wp-stepped-r0-hi" : "wp-one-slice-r0-hi", NEW_WP, MARKER >> 8);
-    expect(stepped ? "wp-stepped-r0-lo" : "wp-one-slice-r0-lo", NEW_WP + 1, MARKER & 0xff);
-    expect(stepped ? "wp-stepped-not-start" : "wp-one-slice-not-start", PICO9918_GPU_WORKSPACE, 0);
+    expect(stepped ? "lwpi-stepped-no-move" : "lwpi-one-slice-no-move", NEW_WP, 0);
 
     if (pico9918_gpu_reg_value(PICO9918_INST 0) != MARKER)
-      fail(stepped ? "wp-stepped-reg" : "wp-one-slice-reg", MARKER,
+      fail(stepped ? "lwpi-stepped-reg" : "lwpi-one-slice-reg", MARKER,
            pico9918_gpu_reg_value(PICO9918_INST 0));
   }
-
-  loadProgram();
-  arm();
-  if (pico9918_gpu_wp(PICO9918_INST_ONLY) != PICO9918_GPU_WORKSPACE)
-    fail("wp-new-program", PICO9918_GPU_WORKSPACE, pico9918_gpu_wp(PICO9918_INST_ONLY));
 
   /* 9. the writers, which are what make a GPU pane editable. Each is checked through the
         reader it mirrors and then through a program, because a value that is stored and
@@ -361,19 +338,14 @@ int main(void)
   pico9918_debug_gpu_set_reg_value(PICO9918_INST 3, 0x1234);
   if (pico9918_gpu_reg_value(PICO9918_INST 3) != 0x1234)
     fail("set-reg", 0x1234, pico9918_gpu_reg_value(PICO9918_INST 3));
-  expect("set-reg-hi", NEW_WP + 6, 0x12);
-  expect("set-reg-lo", NEW_WP + 7, 0x34);
 
   pico9918_debug_gpu_set_reg_value(PICO9918_INST 0x13, 0x5678);
   if (pico9918_gpu_reg_value(PICO9918_INST 3) != 0x5678)
     fail("set-reg-masked", 0x5678, pico9918_gpu_reg_value(PICO9918_INST 3));
 
-  if (!pico9918_debug_gpu_set_wp(PICO9918_INST PICO9918_GPU_WORKSPACE)) fail("set-wp-kept", 1, 0);
-
   pico9918_debug_gpu_set_reg_value(PICO9918_INST 15, MARKER);
   if (pico9918_gpu_reg_value(PICO9918_INST 15) != MARKER)
-    fail("set-reg-overflow", MARKER, pico9918_gpu_reg_value(PICO9918_INST 15));
-  expect("set-reg-overflow-hi", PICO9918_GPU_WORKSPACE + 30, MARKER >> 8);
+    fail("set-reg-r15", MARKER, pico9918_gpu_reg_value(PICO9918_INST 15));
 
   pico9918_debug_gpu_set_status(PICO9918_INST PICO9918_GPU_ST_EQ | PICO9918_GPU_ST_C);
   if (pico9918_gpu_status(PICO9918_INST_ONLY) != (PICO9918_GPU_ST_EQ | PICO9918_GPU_ST_C))
@@ -393,18 +365,9 @@ int main(void)
 
   loadEchoProgram();
   arm();
-  if (!pico9918_debug_gpu_set_wp(PICO9918_INST NEW_WP)) fail("set-wp-armed", 1, 0);
-  if (pico9918_gpu_wp(PICO9918_INST_ONLY) != NEW_WP)
-    fail("set-wp-readback", NEW_WP, pico9918_gpu_wp(PICO9918_INST_ONLY));
-
   pico9918_debug_gpu_set_reg_value(PICO9918_INST 0, MARKER);
   while (pico9918_gpu_step_n(PICO9918_INST 1)) { }
-  if (result() != MARKER) fail("set-wp-ran", MARKER, result());
-  expect("set-wp-not-start", PICO9918_GPU_WORKSPACE, 0);
-
-  arm();
-  if (pico9918_gpu_wp(PICO9918_INST_ONLY) != PICO9918_GPU_WORKSPACE)
-    fail("set-wp-rearmed", PICO9918_GPU_WORKSPACE, pico9918_gpu_wp(PICO9918_INST_ONLY));
+  if (result() != MARKER) fail("set-reg-ran", MARKER, result());
 
   /* 10. the step callback. Four instructions with known addresses, so the count, the
          order and the address a break stops on are all one program. */

@@ -904,30 +904,6 @@ I_DIV_ov:
         ORRS R1,R4
         B    start
 // *********************************************************************************************
-.align 4
-I_LWPI: MOV  R2,R8
-        LDRH R0,[R2,R3]
-        ADDS R3,#2
-        REV16 R0,R0
-        LSRS R0,#1
-        LSLS R0,#1 // R0 &= 0xFFFE
-        ADD  R0,R8
-        MOV  R11,R0
-        B    start
-// *********************************************************************************************
-//R0 (LE)
-//89ABCDEF01234567
-//ooo.WWWW00000010
-.align 4
-I_STWP: LSLS R6,R0,#20
-        LSRS R6,#27 // DEST = WP + ((BYTE & 0x0F) << 1);
-        MOV  R0,R11
-        MOV  R2,R8
-        SUBS R4,R0,R2
-        REV16 R4,R4
-        STRH R4,[R6,R0]
-        B    start
-// *********************************************************************************************
 //R0 (LE)
 //89ABCDEF01234567
 //ooo.WWWW00000010
@@ -942,50 +918,18 @@ I_STST: LSLS R6,R0,#20
 //89ABCDEF01234567
 //ooo.WWWW00000011
 .align 4
-I_LIMI: ADDS R3,#2    // Skip LIMI's 2nd WORD
+I_SKIPW: ADDS R3,#2    // LWPI and LIMI - skip the immediate WORD
         B    start
 // *********************************************************************************************
 .align 4
-I_BLWP: LDRH R0,[R5,#0] // R5=SRCE
-        REV16 R0,R0
-        LSRS R0,#1
-        LSLS R0,#1 // R0 &= 0xFFFE
-        MOV  R7,R8
-        ADDS R0,R7
-        MOV  R2,R11 // WP
-        SUBS R2,R7
-        MOV  R11,R0
-
-        REV16 R2,R2
-        STRH R2,[R0,#26] // R13
-
-        REV16 R3,R3
-        STRH R3,[R0,#28] // R14
-
-        STRH R1,[R0,#30] // R15 High Byte = ST
-
-        LDRH R3,[R5,#2]
-        REV16 R3,R3
-        LSRS R3,#1
-        LSLS R3,#1 // R3 &= 0xFFFE
-        B    start
-// *********************************************************************************************
-.align 4
-I_RTWP: MOV  R5,R11  // Get address of WP
+I_RTWP: MOV  R5,R11
 
         LDRB R1,[R5,#30] // R15 high byte
 
         LDRH R3,[R5,#28] // R14..
         REV16 R3,R3
         LSRS R3,#1
-        LSLS R3,#1 // R0 &= 0xFFFE
-
-        LDRH R0,[R5,#26] // R13..
-        REV16 R0,R0
-        LSRS R0,#1
-        LSLS R0,#1 // R0 &= 0xFFFE
-        ADD  R0,R8
-        MOV  R11,R0
+        LSLS R3,#1 // R3 &= 0xFFFE
         B    start
 // *********************************************************************************************
 .align 4
@@ -1040,7 +984,7 @@ I_TB:  // TB  - Not Implemented
 //0123456789ABCDEF
 //000000ooooTsSSSS
 // *********************************************************************************************
-.macro  SDECODE2A n, p, ptr
+.macro  SDECODE2A n, p, ptr, rbase
 .align 4
 \n: // calculate S & SRCE
         LSLS R5,R6,#28
@@ -1057,7 +1001,7 @@ I_TB:  // TB  - Not Implemented
          .WORD \p\()_R, \p\()_I, \p\()_L, \p\()_II // random bits 11
 .align 4
 \p\()_R:
-        ADD  R5,R11 // SRCE = WP + S;
+        ADD  R5,\rbase // SRCE = registers + S, or memory + S for a branch
         MOV  PC,R7
 .align 4
 \p\()_L:
@@ -1100,7 +1044,7 @@ I_TB:  // TB  - Not Implemented
         MOV  PC,R7
 .endm
 
-        SDECODE2A sdecode2a, COM_S2a, MEMPTR
+        SDECODE2A sdecode2a, COM_S2a, MEMPTR, R11
 #if !PICO9918_GPU_PAGED
 #define sdecode2f sdecode2a
 #endif
@@ -1239,7 +1183,7 @@ I_JNE:  LSRS R4,R1,#6 // EQ -> Carry
 
 // Sticking this in the middle of the code, so we can get back to "start" from anywhere easily
 
-// void run9900 (unsigned char * memory, unsigned short pc, unsigned short wp, unsigned char * buf);
+// void run9900 (unsigned char * memory, unsigned short pc, unsigned char * registers, unsigned char * buf);
 // R0 =BYTE|INST
 // R1 =ST
 // R2 =SPARE
@@ -1251,7 +1195,7 @@ I_JNE:  LSRS R4,R1,#6 // EQ -> Carry
 // R8 =memory
 // R9 =regx38
 // R10=SPARE
-// R11=WP
+// R11=registers
 // R12=JMPTBL (set once at entry - an IRQ stacks it, and nothing here calls out to C)
 
 // *********************************************************************************************
@@ -1269,8 +1213,7 @@ run9900:
         MOV  R8,R0  // memory
         MOV  R9,R3  // regx38
         MOVS R3,R1  // PC
-        ADDS R2,R0
-        MOV  R11,R2 // WP
+        MOV  R11,R2 // registers
         MOVS R1,#0  // ST=0
         LDR  R2,=JMPTBL
         MOV  R12,R2 // Table base, so a copy of the dispatch tail can reach it from anywhere
@@ -1813,9 +1756,9 @@ pico9918_gpu_pages: .space 4 << (16 - PAGE_SHIFT)
 .align 4
 JMPTBL: .WORD start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0        // >0000
         .WORD start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0        // >0100
-        .WORD I_LI     , 0     , I_AI     , 0     , I_ANDI   , 0     , I_ORI    , 0     , I_CI     , 0     , I_STWP   , 0     , I_STST   , 0     , I_LWPI   , 0        // >0200
-        .WORD I_LIMI   , 0     , start    , 0     , I_IDLE   , 0     , start    , 0     , I_RTWP   , 0     , start    , 0     , start    , 0     , start    , 0        // >0300
-        .WORD sdecode2a, I_BLWP, sdecode2a, I_BLWP, sdecode2f, I_B, sdecode2f, I_B, sdecode2a, I_X   , sdecode2a, I_X   , sdecode2a, I_CLR , sdecode2a, I_CLR    // >0400
+        .WORD I_LI     , 0     , I_AI     , 0     , I_ANDI   , 0     , I_ORI    , 0     , I_CI     , 0     , start    , 0     , I_STST   , 0     , I_SKIPW  , 0        // >0200
+        .WORD I_SKIPW  , 0     , start    , 0     , I_IDLE   , 0     , start    , 0     , I_RTWP   , 0     , start    , 0     , start    , 0     , start    , 0        // >0300
+        .WORD sdecode2a, start , sdecode2a, start , sdecode2f, I_B, sdecode2f, I_B, sdecode2a, I_X   , sdecode2a, I_X   , sdecode2a, I_CLR , sdecode2a, I_CLR    // >0400
         .WORD sdecode2a, I_NEG , sdecode2a, I_NEG , sdecode2a, I_INV , sdecode2a, I_INV , sdecode2a, I_INC , sdecode2a, I_INC , sdecode2a, I_INCT, sdecode2a, I_INCT   // >0500
         .WORD sdecode2a, I_DEC , sdecode2a, I_DEC , sdecode2a, I_DECT, sdecode2a, I_DECT, sdecode2f, I_BL, sdecode2f, I_BL, sdecode2a, I_SWPB, sdecode2a, I_SWPB   // >0600
         .WORD sdecode2a, I_SETO, sdecode2a, I_SETO, sdecode2a, I_ABS , sdecode2a, I_ABS , start    , 0     , start    , 0     , start    , 0     , start    , 0        // >0700
@@ -2068,5 +2011,5 @@ JMPTBL: .WORD start    , 0     , start    , 0     , start    , 0     , start    
         .WORD sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB   // >FE00
         .WORD sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB, sdecode1d, I_SOCB   // >FF00
 #if PICO9918_GPU_PAGED
-        SDECODE2A sdecode2f, COM_S2f, FLATPTR
+        SDECODE2A sdecode2f, COM_S2f, FLATPTR, R8
 #endif

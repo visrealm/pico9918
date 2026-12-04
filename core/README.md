@@ -235,7 +235,8 @@ None of it disturbs the machine: no address latch moves, no read-ahead is consum
 status is cleared. Two things are worth knowing before you use it.
 
 **The map is the backing state, not the map a GPU program sees.** Every byte appears
-exactly once, the workspace overflow above 0xFFFF included, and it does not re-lay-out
+exactly once, the GPU registers excepted - they are a file of their own, read with
+`pico9918_gpu_reg_value()` - and it does not re-lay-out
 when the chip personality changes - where a running personality mirrors four windows
 across 4KB each and reads 0 in the holes. `pico9918_gpu_mem_size()` is its size.
 

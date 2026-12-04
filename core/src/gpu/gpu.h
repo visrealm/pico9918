@@ -150,13 +150,13 @@ uint16_t pico9918_gpu_pc(PICO9918_INST_ONLY_ARG);
  * the PICO9918 personality's GPU sees them.
  *
  * Not what the host data port sees either: pico9918_vram_value is the guest's view and
- * stops at 0x3FFF, so it cannot reach GRAM at 0x4000, the palette at 0x5000, the
- * register and status windows, or the workspace. Disassembly and memory views want this
- * one, and pico9918_debug.h has the span form of it where a build asks for that.
+ * stops at 0x3FFF, so it cannot reach GRAM at 0x4000, the palette at 0x5000, or the
+ * register and status windows. Disassembly and memory views want this one, and
+ * pico9918_debug.h has the span form of it where a build asks for that.
  *
- * The space runs past 0xFFFF. The GPU's workspace pointer is 0xFFFE, so R0 is the last
- * word of the 64KB map and R1-R15 spill into an overflow above it. Anything beyond the
- * space reads 0, so a view that walks off the end sees zeroes rather than the instance.
+ * The GPU's own R0-R15 are not in this space: they are a register file, as an F18A's
+ * are, read with pico9918_gpu_reg_value(). Anything beyond the space reads 0, so a view
+ * that walks off the end sees zeroes rather than the instance.
  */
 PICO9918_DLLEXPORT
 uint8_t pico9918_gpu_mem_value(PICO9918_INST_ARG uint32_t addr);
@@ -166,26 +166,11 @@ PICO9918_DLLEXPORT
 uint32_t pico9918_gpu_mem_size(void);
 
 /**
- * \brief where this program's sixteen registers are
+ * \brief a GPU register, R0-R15, without disturbing anything
  *
- * 0xFFFE unless the program moved it with LWPI, which puts R0 at the last word of the
- * 64KB map and R1-R15 in the overflow above it. A real F18A has no LWPI and no
- * workspace pointer - its registers are a register file - so on that personality this
- * only ever answers 0xFFFE.
- *
- * TRAP: a build whose GPU runs to completion cannot stop between instructions, so it
- * keeps no workspace and this answers the starting value whatever the program did.
- */
-PICO9918_DLLEXPORT
-uint16_t pico9918_gpu_wp(PICO9918_INST_ONLY_ARG);
-
-/**
- * \brief a GPU workspace register, R0-R15, without disturbing anything
- *
- * A TMS9900 register is a word at the workspace, so this is the two bytes at
- * pico9918_gpu_wp() + 2n read big-endian. Only the low four bits of \p reg are used.
- * Reachable through pico9918_gpu_mem_value() as well; this is here because the wrap
- * past 0xFFFF is the library's business, not a debugger's.
+ * The registers are a file of their own rather than a workspace in memory, so there is
+ * no workspace pointer and LWPI, STWP and BLWP do nothing, as on an F18A. Only the low
+ * four bits of \p reg are used.
  */
 PICO9918_DLLEXPORT
 uint16_t pico9918_gpu_reg_value(PICO9918_INST_ARG uint8_t reg);
