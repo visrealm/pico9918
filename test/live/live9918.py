@@ -614,7 +614,21 @@ class Live(VdpAccess):
         assume - one interrupted session otherwise looks exactly like firmware
         that no longer renders."""
         if "halted" in self.ocd.cmd("targets"):
-            self.ocd.cmd("reset run")
+            self.reboot()
+
+    def halt(self):
+        for core in ("cm1", "cm0") if self.ocd.target == "rp2350" else ("core1", "core0"):
+            self.ocd.cmd("targets %s.%s" % (self.ocd.target, core))
+            self.ocd.cmd("halt")
+
+    def reboot(self):
+        """Both cores halted first: with one left running, openocd halts the pair
+        again once the reset has booted them. And on the RP2350 a `cold_reset`,
+        because `reset run` resets one core at a time there - core 1, released
+        before its own reset lands, renders into the lookups core 0 has just zeroed,
+        claims their DMA channels first, and core 0 panics claiming them again."""
+        self.halt()
+        self.ocd.cmd("cold_reset" if self.ocd.target == "rp2350" else "reset run")
 
     def boot_config(self, clock=None, clock_tested=None):
         """Turn configuration the renderer never re-reads, and reboot into it.
@@ -666,7 +680,7 @@ class Live(VdpAccess):
             path = os.path.join(d, "config.bin").replace("\\", "/")
             with open(path, "wb") as f:
                 f.write(block)
-            self.ocd.cmd("halt")
+            self.halt()
             for command in ("flash erase_address 0x%08x 0x1000" % PENDING_FLASH,
                             "flash erase_address 0x%08x 0x1000" % CONFIG_FLASH,
                             "flash write_image %s 0x%08x bin" % (path, CONFIG_FLASH)):
@@ -674,7 +688,7 @@ class Live(VdpAccess):
                 if "rror" in failed:
                     raise SystemExit("could not write the stored configuration:\n" + failed)
 
-        self.ocd.cmd("reset run")
+        self.reboot()
         self.wait_frames(2, timeout=10.0)
         return True
 
