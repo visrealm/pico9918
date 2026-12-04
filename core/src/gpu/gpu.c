@@ -45,23 +45,38 @@
 #endif
 
 #if PICO9918_V9938_BASE
-static uint8_t* gpuPage(PICO9918_INST_ARG uint32_t page, bool f18a, uintptr_t* mask)
+_Static_assert(TMS9900_PAGE_BYTES == PICO9918_GPU_PAGE_BYTES, "the interpreter decodes the table gpuFillDelta builds");
+
+/* the host bytes behind a page of the PICO9918's map: a state slot, or guest VRAM */
+static uint8_t* gpuPage(PICO9918_INST_ARG uint32_t page)
 {
   pico9918_live_t* const live = &tms9918->live;
 
   switch (page)
   {
-  case 0x5: *mask = 0x7F; return (uint8_t*)live->pram;
-  case 0x6: *mask = 0x3F; return live->registers;
-  case 0x7: *mask = 0x01; return &live->scanline;
-  case 0x8: *mask = 0x0F; return live->dma;
-  default: break;
+  case PICO9918_MAP_PRAM / PICO9918_GPU_PAGE_BYTES: return (uint8_t*)live->pram;
+  case PICO9918_MAP_REGISTERS / PICO9918_GPU_PAGE_BYTES: return live->registers;
+  case PICO9918_MAP_SCANLINE / PICO9918_GPU_PAGE_BYTES: return &live->scanline;
+  case PICO9918_MAP_DMA / PICO9918_GPU_PAGE_BYTES: return live->dma;
+  case PICO9918_MAP_STATUS / PICO9918_GPU_PAGE_BYTES: return live->status;
+  default: return tms9918->vram.bytes + page * PICO9918_GPU_PAGE_BYTES;
   }
-  if (!f18a)
+}
+
+static void gpuFillDelta(PICO9918_INST_ARG uintptr_t* delta)
+{
+  for (uint32_t i = 0; i < PICO9918_GPU_PAGES; ++i)
   {
-    *mask = (page == 0xB) ? 0x0F : 0xFFFF;
-    return (page == 0xB) ? live->status : tms9918->vram.bytes;
+    delta[i] = (uintptr_t)gpuPage(PICO9918_INST i) - i * PICO9918_GPU_PAGE_BYTES;
   }
+}
+
+#if PICO9918_GPU_BUDGETED
+/* the F18A personality's windows, each mirrored across its 4KB */
+static uint8_t* gpuF18aPage(PICO9918_INST_ARG uint32_t page, uintptr_t* mask)
+{
+  pico9918_live_t* const live = &tms9918->live;
+
   switch (page)
   {
   case 0x0:
@@ -69,23 +84,23 @@ static uint8_t* gpuPage(PICO9918_INST_ARG uint32_t page, bool f18a, uintptr_t* m
   case 0x2:
   case 0x3: *mask = 0x3FFF; return tms9918->vram.bytes;
   case 0x4: *mask = 0x07FF; return tms9918->vram.bytes + 0x4000;
+  case 0x5: *mask = 0x7F; return (uint8_t*)live->pram;
+  case 0x6: *mask = 0x3F; return live->registers;
+  case 0x7: *mask = 0x01; return &live->scanline;
+  case 0x8: *mask = 0x0F; return live->dma;
   case 0xA: *mask = 0; return &live->status[14];
   case 0xB: *mask = 0; return &live->status[2];
   default: *mask = 0x01; return live->sink;
   }
 }
-
-static void gpuFillPages(PICO9918_INST_ARG Tms9900Page* pages, bool f18a)
-{
-  for (uint32_t i = 0; i < 16; ++i) pages[i].base = gpuPage(PICO9918_INST i, f18a, &pages[i].mask);
-}
+#endif
 #endif
 
 #if !PICO9918_GPU_BUDGETED
 /* run9900() implemented in platform/thumb9900_{m0,m33}.S */
 extern uint16_t run9900(uint8_t* memory, uint16_t pc, uint16_t wp, uint8_t* regx38);
 #if PICO9918_GPU_PAGED
-extern Tms9900Page pico9918_gpu_pages[16];
+extern uintptr_t pico9918_gpu_pages[PICO9918_GPU_PAGES];
 #endif
 #else
 #if defined(TMS9900_WATCH_WRITES)
@@ -146,8 +161,16 @@ static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint1
   cpu.f18aMemory = f18aMemory;
 #if PICO9918_V9938_BASE
   Tms9900Page pages[16];
-  gpuFillPages(PICO9918_INST pages, f18aMemory);
+  if (f18aMemory)
+  {
+    for (uint32_t i = 0; i < 16; ++i) pages[i].base = gpuF18aPage(PICO9918_INST i, &pages[i].mask);
+  }
+  else
+  {
+    gpuFillDelta(PICO9918_INST tms9918->gpuDelta);
+  }
   cpu.pages = pages;
+  cpu.delta = tms9918->gpuDelta;
 #endif
 #if defined(TMS9900_WATCH_WRITES)
   cpu.onWrite      = gpuDmaWatch;
@@ -521,7 +544,7 @@ void pico9918_gpu_init(PICO9918_INST_ONLY_ARG)
   guard(1, PICO9918_PRAM(tms9918), 64 * sizeof(*PICO9918_PRAM(tms9918)));
 #endif
 #if PICO9918_GPU_PAGED
-  gpuFillPages(PICO9918_INST pico9918_gpu_pages, !PICO9918_GPU_FLAT_MEM(tms9918));
+  gpuFillDelta(PICO9918_INST pico9918_gpu_pages);
 #endif
 #if PICO9918_GPU_BUDGETED
   tms9918->gpuWp = PICO9918_GPU_WORKSPACE;
@@ -626,9 +649,7 @@ uint8_t* pico9918_gpu_mem_at(PICO9918_INST_ARG uint32_t addr)
 {
   if (addr > 0xFFFF) return &tms9918->vram.bytes[addr];
 
-  uintptr_t mask;
-  uint8_t* const base = gpuPage(PICO9918_INST addr >> 12, false, &mask);
-  return &base[addr & mask];
+  return gpuPage(PICO9918_INST addr / PICO9918_GPU_PAGE_BYTES) + addr % PICO9918_GPU_PAGE_BYTES;
 }
 #endif
 

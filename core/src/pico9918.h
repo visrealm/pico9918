@@ -453,6 +453,7 @@ bool pico9918_unlocked(PICO9918_INST_ONLY_ARG);
 #define PICO9918_MAP_PRAM      0x5000 ///< palette RAM, 64 entries of RGB444
 #define PICO9918_MAP_REGISTERS 0x6000 ///< the register file, VR0-VR63
 #define PICO9918_MAP_SCANLINE  0x7000 ///< the current scanline, then the blanking flag
+#define PICO9918_MAP_DMA       0x8000 ///< the GPU DMA ports
 #define PICO9918_MAP_STATUS    0xB000 ///< the status registers, SR0-SR15
 
 #if PICO9918_BUILD_LAYER_MASK

@@ -166,18 +166,24 @@ static inline uint32_t gpu_addr(uint16_t a)
 #if PICO9918_V9938_BASE
 static inline uint8_t rd8(Tms9900Cpu* cpu, uint16_t a)
 {
-  if (F18A_ACTIVE && !((GPU_WINDOW_READS >> (a >> 12)) & 1)) return 0;
+  if (!F18A_ACTIVE) return *(const uint8_t*)(cpu->delta[a / TMS9900_PAGE_BYTES] + a);
+  if (!((GPU_WINDOW_READS >> (a >> 12)) & 1)) return 0;
   const Tms9900Page* const p = &cpu->pages[a >> 12];
   return p->base[a & p->mask];
 }
 
 static inline void wr8(Tms9900Cpu* cpu, uint16_t a, uint8_t v)
 {
-  if (F18A_ACTIVE && !((GPU_WINDOW_WRITES >> (a >> 12)) & 1)) return;
+  if (!F18A_ACTIVE)
+  {
+    *(uint8_t*)(cpu->delta[a / TMS9900_PAGE_BYTES] + a) = v;
+    return;
+  }
+  if (!((GPU_WINDOW_WRITES >> (a >> 12)) & 1)) return;
   const Tms9900Page* const p = &cpu->pages[a >> 12];
   uint8_t* const at          = &p->base[a & p->mask];
 
-  *at = (F18A_ACTIVE && (a >> 12) == 0xB) ? (uint8_t)((v & 0x7F) | (*at & 0x80)) : v;
+  *at = ((a >> 12) == 0xB) ? (uint8_t)((v & 0x7F) | (*at & 0x80)) : v;
 }
 #else
 static inline uint8_t rd8(Tms9900Cpu* cpu, uint16_t a)
@@ -1194,6 +1200,7 @@ void tms9900_init(Tms9900Cpu* cpu, uint8_t* mem, uint8_t* regx38, uint16_t pc, u
   cpu->regx38 = regx38;
 #if PICO9918_V9938_BASE
   cpu->pages = NULL;
+  cpu->delta = NULL;
 #endif
   cpu->pc     = pc;
   cpu->wp     = wp;

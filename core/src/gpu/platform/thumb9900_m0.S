@@ -49,14 +49,14 @@
 .endm
 
 #if PICO9918_GPU_PAGED
-// R10 is the page table: per 4KB page, a host base and a mask
+// R10 is the page table: per page, host address minus GPU address
+.equ    PAGE_SHIFT, 8
 .macro  MEMPTR r, t, u
-        LSRS \t,\r,#12
-        LSLS \t,#3
+        LSRS \t,\r,#PAGE_SHIFT
+        LSLS \t,#2
         ADD  \t,R10
-        LDM  \t,{\t,\u}
-        ANDS \u,\r
-        ADDS \r,\t,\u
+        LDR  \t,[\t,#0]
+        ADDS \r,\t
 .endm
 
 .macro  SAVEPC
@@ -1808,7 +1808,7 @@ I_POP:  MOV  R0,R11 // WP
 #if PICO9918_GPU_PAGED
 .align 4
 .global pico9918_gpu_pages
-pico9918_gpu_pages: .space 128
+pico9918_gpu_pages: .space 4 << (16 - PAGE_SHIFT)
 #endif
 .align 4
 JMPTBL: .WORD start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0     , start    , 0        // >0000

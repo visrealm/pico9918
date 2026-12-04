@@ -178,23 +178,31 @@ typedef struct
 #define PICO9918_EXP_RAM 1
 #endif
 #define PICO9918_VRAM_BYTES (0x20000 + PICO9918_EXP_RAM * 0x10000)
+#define PICO9918_GPU_PAGE_BYTES 256
+#define PICO9918_GPU_PAGES (0x10000 / PICO9918_GPU_PAGE_BYTES)
+#define PICO9918_PRAM_ENTRIES 64
+#define PICO9918_DMA_BYTES 32
 
-/* The F18A state, out of guest VRAM. 256-byte aligned by following it, and laid out so
-   each MPU guard owns whole 32-byte subregions:
-     0x00 pram       128  guard 1
-     0x80 dma         32  guard 0
-     0xA0 registers   64
-     0xE0 status      16
-     0xF0 scanline, blanking, then a sink for the GPU's absent pages */
+/* The F18A state, out of guest VRAM. 256-byte aligned by following it. Each piece owns a
+   256-byte slot that is the whole of one GPU page, so the rest of the slot is GPU RAM:
+     0x000 pram       128  GPU 0x5000  guard 1
+     0x100 dma         32  GPU 0x8000  guard 0
+     0x200 registers   64  GPU 0x6000
+     0x300 status      16  GPU 0xB000
+     0x400 scanline, blanking, then the sink for the F18A personality's absent pages  GPU 0x7000 */
 typedef struct
 {
-  uint16_t pram[64];
-  uint8_t dma[32];
+  uint16_t pram[PICO9918_PRAM_ENTRIES];
+  uint8_t pramRam[PICO9918_GPU_PAGE_BYTES - PICO9918_PRAM_ENTRIES * sizeof(uint16_t)];
+  uint8_t dma[PICO9918_DMA_BYTES];
+  uint8_t dmaRam[PICO9918_GPU_PAGE_BYTES - PICO9918_DMA_BYTES];
   uint8_t registers[TMS_REGISTERS];
+  uint8_t registersRam[PICO9918_GPU_PAGE_BYTES - TMS_REGISTERS];
   uint8_t status[TMS_STATUS_REGISTERS];
+  uint8_t statusRam[PICO9918_GPU_PAGE_BYTES - TMS_STATUS_REGISTERS];
   uint8_t scanline;
   uint8_t blanking;
-  uint8_t sink[14];
+  uint8_t sink[PICO9918_GPU_PAGE_BYTES - 2 * sizeof(uint8_t)];
 } pico9918_live_t;
 
 #define PICO9918_GPU_MEM_BYTES (0x10000u + 36u)
@@ -363,6 +371,9 @@ struct pico9918_s
 
 #if PICO9918_V9938_BASE
   pico9918_v9938_t v9938; /**< the V9938 base's own state */
+#if PICO9918_GPU_BUDGETED
+  uintptr_t gpuDelta[PICO9918_GPU_PAGES]; /**< per 256-byte GPU page, host address minus GPU address */
+#endif
 #endif
 
 #if PICO9918_BUILD_RUNTIME_CHIP

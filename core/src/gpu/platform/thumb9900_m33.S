@@ -47,17 +47,33 @@
 .endm
 
 #if PICO9918_GPU_PAGED
-// The page table sits just below JMPTBL: per 4KB page, a host base and a mask
+// R12 is the page table: per page, host address minus GPU address
+.equ    PAGE_SHIFT, 8
 .macro  MEMPTR dst, src, t, u
-        UBFX \t,\src,#12,#4
-        ADD  \t,R10,\t,LSL #3
-        LDRD \t,\u,[\t,#-128]
-        AND  \u,\u,\src
-        ADD  \dst,\t,\u
+        LSR  \t,\src,#PAGE_SHIFT
+        LDR  \t,[R12,\t,LSL #2]
+        ADD  \dst,\t,\src
+.endm
+
+.macro  SAVEPC
+        PUSH {R3}
+.endm
+
+.macro  RESTPC
+        POP  {R3}
 .endm
 #else
 .macro  MEMPTR dst, src, t, u
         FLATPTR \dst,\src,\t,\u
+.endm
+
+// R12 is spare, and an IRQ stacks it
+.macro  SAVEPC
+        MOV  R12,R3
+.endm
+
+.macro  RESTPC
+        MOV  R3,R12
 .endm
 #endif
 
@@ -1032,6 +1048,7 @@ I_JNE:  LSRS R4,R1,#6 // EQ -> Carry
 // R9 =regx38
 // R10=JMPTBL
 // R11=WP
+// R12=page table when paged, otherwise the PC across PIX
 
 // *********************************************************************************************
 .align 4
@@ -1045,10 +1062,16 @@ run9900:
         MOV  R3,R1  // PC
         ADD  R11,R2,R0 // WP
         LDR  R10,JMPTBL_PTR
+#if PICO9918_GPU_PAGED
+        LDR  R12,PAGES_PTR
+#endif
         MOVS R1,#0  // ST=0
         B    start
 .align 4
 JMPTBL_PTR: .WORD JMPTBL
+#if PICO9918_GPU_PAGED
+PAGES_PTR: .WORD pico9918_gpu_pages
+#endif
 // *********************************************************************************************
 .align 4
 dojump: SBFX R0,R0,#8,#8 // Signed word displacement
@@ -1326,7 +1349,7 @@ I_XOP_BL: // Return to C code function: F18A_PIX for BL mode
 */
 .align 4
 I_XOP_BL:
-        MOV  R12,R3      // Save current PC - R12 is spare, and an IRQ stacks it
+        SAVEPC
 #if PICO9918_GPU_PAGED
         SUB  R3,R9,#0x38
 #else
@@ -1353,7 +1376,7 @@ I_XOP_BL:
 
         REV16 R2,R2
         STRH R2,[R6,#0]
-        MOV  R3,R12      // Restore current PC
+        RESTPC
         B    start
 
 .align 4
@@ -1411,7 +1434,7 @@ I_XOP_BL_NW:
         REV16 R4,R4
         STRH R4,[R6,#0]
 I_XOP_BL_F:
-        MOV  R3,R12      // Restore current PC
+        RESTPC
         B    start
 
 .align 4
@@ -1490,7 +1513,7 @@ I_POP:  LDRH R4,[R11,#30] // Get R15
 #if PICO9918_GPU_PAGED
 .align 4
 .global pico9918_gpu_pages
-pico9918_gpu_pages: .space 128
+pico9918_gpu_pages: .space 4 << (16 - PAGE_SHIFT)
 #endif
 .align 4
 JMPTBL:

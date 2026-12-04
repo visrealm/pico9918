@@ -51,6 +51,8 @@ extern "C"
    build without a debugger must not carry it. src/CMakeLists.txt sets it. */
 
 #if PICO9918_V9938_BASE
+#define TMS9900_PAGE_BYTES 256
+
   typedef struct
   {
     uint8_t* base;
@@ -64,6 +66,7 @@ extern "C"
     uint8_t* regx38; /* Pointer to the GPU control byte (TMS register 0x38) */
 #if PICO9918_V9938_BASE
     const Tms9900Page* pages;
+    const uintptr_t* delta;
 #endif
     uint32_t pc;     /* Program counter (uint32_t to handle WP=0xFFFE overflow) */
     uint16_t wp;     /* Workspace pointer */
