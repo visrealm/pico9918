@@ -26,7 +26,7 @@ mde1Probe: PROCEDURE
         mde1Port = mde1Port * 5 + 3
         #mde1Arg = mde1Port / 64
         #mde1Arg = #mde1Arg * 257
-        mde1Port = USR WRTVDPP(#mde1Arg)
+        #mde1Arg = USR WRTVDPP(#mde1Arg)
     NEXT I
 
     VDP_STATUS_REG = 12
