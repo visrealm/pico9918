@@ -283,7 +283,11 @@ static int didFault = 0;
 
 void isr_hardfault(void)
 {
-  didFault                    = 1;
+  /* TRAP: the MPU is on only while core 0 runs the GPU. Any other fault is a real one, and
+     returning from it re-runs the faulting instruction forever with no sign of why */
+  if (!mpu_hw->ctrl) __breakpoint();
+
+  didFault                  = 1;
   TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 0; /* Stop the GPU */
   mpu_hw->ctrl                = 0; /* Turn off memory protection - all models */
 }
