@@ -142,7 +142,15 @@ void requestConfigReload(pico9918_t* tms9918, void* userdata)
 #define PENDING_FLASH_OFFSET (CONFIG_FLASH_OFFSET - 0x1000)
 #define PENDING_FLASH_ADDR   (uint8_t*)(XIP_BASE + PENDING_FLASH_OFFSET)
 
+/** \brief programmed to 0 over a PENDING record to arm it, since arming at boot cannot wait for an erase */
+#define PENDING_ARMED_MARK ((PENDING_FLASH_ADDR)[sizeof(PendingDisplay)])
+
 static uint8_t pendingBannerState = PENDING_BANNER_NONE;
+
+/* flash_range_program takes whole 256-byte pages, so a record is staged in one, the rest
+   left at the erased value. Static rather than a local: core 0's stack is small, main
+   holds most of it for the run, and the bus IRQs push onto the same stack. */
+static uint8_t pendingPage[FLASH_PAGE_SIZE];
 
 /** \brief true if the boot clock should be the SCART preset; the pending block wins */
 bool __in_flash_func(shouldUseScartClock)(void)
@@ -169,6 +177,8 @@ void readPendingDisplay(PendingDisplay* p)
 {
   memcpy(p, PENDING_FLASH_ADDR, sizeof(*p));
 
+  if (p->state == PICO9918_PENDING_STATE_PENDING && PENDING_ARMED_MARK == 0) p->state = PICO9918_PENDING_STATE_ARMED;
+
   if (p->state != PICO9918_PENDING_STATE_PENDING && p->state != PICO9918_PENDING_STATE_ARMED)
   {
     p->state = PICO9918_PENDING_STATE_CONFIRMED;
@@ -180,17 +190,13 @@ bool writePendingDisplay(const PendingDisplay* p)
 {
   flash_range_erase(PENDING_FLASH_OFFSET, 0x1000);
 
-  /* flash_range_program takes whole 256-byte pages, so the record is staged in one, the
-     rest left at the erased value. Static rather than a local: core 0's stack is small,
-     main holds most of it for the run, and the bus IRQs push onto the same stack. */
-  static uint8_t page[FLASH_PAGE_SIZE];
-  memset(page, 0xff, sizeof(page));
-  memcpy(page, p, sizeof(*p));
+  memset(pendingPage, 0xff, sizeof(pendingPage));
+  memcpy(pendingPage, p, sizeof(*p));
 
   int attempts = 5;
   while (attempts--)
   {
-    flash_range_program(PENDING_FLASH_OFFSET, page, sizeof(page));
+    flash_range_program(PENDING_FLASH_OFFSET, pendingPage, sizeof(pendingPage));
 
     if (memcmp(PENDING_FLASH_ADDR, p, sizeof(*p)) == 0) return true;
   }
@@ -221,15 +227,19 @@ void __in_flash_func(applyPendingDisplay)(uint8_t config[PICO9918_CONFIG_BYTES])
   {
     pico9918_config_pending_restore(config, (const uint8_t*)&p);
 
-    p.state = PICO9918_PENDING_STATE_ARMED;
-    writePendingDisplay(&p);
+    memset(pendingPage, 0xff, sizeof(pendingPage));
+    pendingPage[sizeof(p)] = 0;
+    for (int attempts = 5; attempts-- && PENDING_ARMED_MARK != 0;)
+    {
+      flash_range_program(PENDING_FLASH_OFFSET, pendingPage, sizeof(pendingPage));
+    }
 
     pendingBannerState = PENDING_BANNER_AWAIT_OK;
     pico9918_config_refresh_pending_mirror(config, PICO9918_PENDING_STATE_ARMED);
   }
   else if (p.state == PICO9918_PENDING_STATE_ARMED)
   {
-    erasePendingDisplay();
+    config[PICO9918_CONF_PENDING_CANCEL] = 1;
     pendingBannerState = PENDING_BANNER_NONE;
     pico9918_config_refresh_pending_mirror(config, PICO9918_PENDING_STATE_CONFIRMED);
   }
