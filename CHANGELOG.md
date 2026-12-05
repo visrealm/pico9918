@@ -90,6 +90,14 @@ shared path is faster than the per-mode code it replaced.
   count while stopped, and changes the status registers only on a snapshot. Stopping it used to
   take a snapshot, and restarting it lost the count.
 
+## v1.2.2 - 2026-11-22
+
+A single fix to 80-column mode.
+
+### Fixed
+
+* 80-column mode doubled the right pixel of a pair into the left where the left pixel was colour 0.
+
 ## v1.2.1 - 2026-11-14
 
 Host bus timing and compatibility, and progressive SCART modes.
