@@ -695,6 +695,17 @@ static void tiBoot(void)
   check("R#4 wide", 0x39, TMS_REGISTER(tms9918, 4));
   check("R#5 wide", 0x86, TMS_REGISTER(tms9918, 5));
   check("R#6 wide", 0x38, TMS_REGISTER(tms9918, 6));
+
+  reg(0, 0x04);
+  for (uint8_t r = 0; r < 8; ++r) reg(r, console[r]);
+  check("R#2 narrow after T2", 0x00, TMS_REGISTER(tms9918, 2));
+  check("R#4 narrow after T2", 0x01, TMS_REGISTER(tms9918, 4));
+  check("R#5 narrow after T2", 0x06, TMS_REGISTER(tms9918, 5));
+  check("R#6 narrow after T2", 0x00, TMS_REGISTER(tms9918, 6));
+
+  reg(14, 0);
+  check("R#2 wide again", 0x70, TMS_REGISTER(tms9918, 2));
+  check("R#6 wide again", 0x38, TMS_REGISTER(tms9918, 6));
 }
 
 static void f18aBlock(void)

@@ -103,6 +103,19 @@ uint8_t __time_critical_func(pico9918_v9938_fetch)(PICO9918_INST_ONLY_ARG)
   return tms9918->readAheadBuffer;
 }
 
+/** \brief switch R#0-R#6 between TMS9918A and V9938 widths, keeping the full values in raw */
+static PICO9918_NOINLINE void __time_critical_func(setWidth)(PICO9918_INST_ARG uint8_t wide)
+{
+  pico9918_v9938_t* const v = &tms9918->v9938;
+  v->wide                   = wide;
+  for (unsigned i = 0; i < sizeof(v->raw); ++i)
+  {
+    const uint8_t full       = wide ? v->raw[i] : TMS_REGISTER(tms9918, i);
+    v->raw[i]                = full;
+    TMS_REGISTER(tms9918, i) = full & (wide ? 0xFF : tmsValueMask[i]);
+  }
+}
+
 /** \brief set register \p reg, written through port 1 or indirectly through port 3 */
 void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t reg, uint8_t value)
 {
@@ -118,11 +131,13 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
 
   pico9918_v9938_t* const v = &tms9918->v9938;
 
-  /* the first write only a V9938 program makes switches R#0-R#6 to full width */
-  if (!v->wide && (reg >= 8 || (reg == 0 && (value & 0x0C))))
+  /* TRAP: a write only a V9938 program makes switches R#0-R#6 to full width, and a
+     TMS9918A mode select switches them back - the TI-99/4A quits to its title screen
+     without resetting the VDP, so the console's junk high bits follow any V9938 program */
+  if (reg == 0 || reg >= 8)
   {
-    v->wide = 1;
-    memcpy(&TMS_REGISTER(tms9918, 0), v->raw, sizeof(v->raw));
+    const uint8_t wide = (reg >= 8) | ((value & 0x0C) != 0);
+    if (wide != v->wide) setWidth(PICO9918_INST wide);
   }
 
   /* R#32-R#46 are the command engine's */
