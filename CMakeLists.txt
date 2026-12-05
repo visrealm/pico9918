@@ -62,7 +62,7 @@ endif()
 # The stage this branch is heading for, emptied for the final release. A tagged CI build passes
 # its own, so this is what an untagged build reports.
 if(NOT DEFINED PICO9918_PRERELEASE)
-    set(PICO9918_PRERELEASE "alpha1")
+    set(PICO9918_PRERELEASE "alpha2")
 endif()
 # Optional artifact suffix (e.g. "a1", "alpha1", "rc2"). When non-empty, this
 # overrides the git branch name in generated artifact filenames. Setting it to an

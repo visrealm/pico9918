@@ -12,7 +12,7 @@ Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO
 
 ## v2.0.0 - unreleased
 
-Not released yet; alpha 1 is in preparation. A second VDP underneath the F18A: the board can be a
+Not released yet; alpha 2 is in preparation. A second VDP underneath the F18A: the board can be a
 Yamaha V9938 instead of a TMS9918A, selected in the configuration, with the TMS9918A the default. One
 firmware image carries both.
 
