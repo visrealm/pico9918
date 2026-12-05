@@ -129,6 +129,12 @@ void __in_flash_func(reloadStoredConfig)(pico9918_t* tms9918, void* userdata)
   pico9918_config_refresh_pending_mirror(tms9918->config, p.state);
 }
 
+void requestConfigReload(pico9918_t* tms9918, void* userdata)
+{
+  (void)userdata;
+  tms9918->config[PICO9918_CONF_RELOAD] = 1;
+}
+
 #define CONFIG_FLASH_OFFSET (0x200000 - 0x1000) ///< in the top 4kB of a 2MB flash
 #define CONFIG_FLASH_ADDR   (uint8_t*)(XIP_BASE + CONFIG_FLASH_OFFSET)
 

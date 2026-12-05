@@ -198,12 +198,12 @@ static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint8
 
 /* -------------------------------------------------------------------------
  * Config keys used to request config actions (save / forced save / pending
- * confirm / pending cancel). Semantics are owned by the host - the GPU loop
+ * confirm / pending cancel / reload). Semantics are owned by the host - the GPU loop
  * just detects a set key, clears it and notifies the host via the config
  * callback.
  * ---------------------------------------------------------------------- */
 static const uint8_t configActionKeys[] = {PICO9918_CONF_SAVE_TO_FLASH, PICO9918_CONF_SAVE_FORCED, PICO9918_CONF_PENDING_CONFIRM,
-                                           PICO9918_CONF_PENDING_CANCEL};
+                                           PICO9918_CONF_PENDING_CANCEL, PICO9918_CONF_RELOAD};
 
 /* -------------------------------------------------------------------------
  * Callbacks (registered by the host application)

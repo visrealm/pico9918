@@ -37,11 +37,14 @@
 /** \brief GPU config-action callback: the GPU loop clears the requesting key and passes it here */
 static void configActionCallback(pico9918_t* tms9918, uint8_t* config, uint8_t key, void* userdata)
 {
-  (void)tms9918;
   (void)userdata;
 
   switch (key)
   {
+    case PICO9918_CONF_RELOAD:
+      reloadStoredConfig(tms9918, NULL);
+      break;
+
     case PICO9918_CONF_SAVE_TO_FLASH: // normal save: changed display fields go to pending
       saveConfigSplitPending(config);
       break;
@@ -132,7 +135,7 @@ int __in_flash_func(main)(void)
 
   /* the late config reload the frame module asks for when the display comes up
      after the startup diagnostics screen. Flash I/O, so it stays host-side. */
-  pico9918_frame_set_config_reload_callback(reloadStoredConfig, NULL);
+  pico9918_frame_set_config_reload_callback(requestConfigReload, NULL);
 
   initTemperature();
 

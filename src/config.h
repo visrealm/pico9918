@@ -77,10 +77,13 @@ bool saveConfigSplitPending(uint8_t config[PICO9918_CONFIG_BYTES]);
 
 /** \brief re-read the stored block after a host reset, or once the display is finally
  *         enabled after the startup diagnostics screen, keeping any pending display change
- *  \note  registered with pico9918_frame_set_config_reload_callback(); it is flash I/O, so
- *         it cannot expand into a library TU
+ *  \note  runs on core 0 for PICO9918_CONF_RELOAD; it is flash I/O, so it cannot expand
+ *         into a library TU
  */
 void reloadStoredConfig(pico9918_t* tms9918, void* userdata);
+
+/** \brief ask core 0 for reloadStoredConfig(); safe from core 1 while core 0 writes flash */
+void requestConfigReload(pico9918_t* tms9918, void* userdata);
 
 /** \brief the 16-byte pending flash slot, holding the display-change confirmation
  *         state in a 4 KB block of its own; reserved[] must be zero

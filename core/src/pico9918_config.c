@@ -149,6 +149,7 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CO
   config[PICO9918_CONF_PENDING_CANCEL]  = 0;
   config[PICO9918_CONF_PENDING_CONFIRM] = 0;
   config[PICO9918_CONF_SAVE_TO_FLASH]   = 0;
+  config[PICO9918_CONF_RELOAD]          = 0;
 
   if (!settleFields(config, storedVer) && storedVer == CONFIG_RUNNING_VERSION) return false;
 
@@ -177,6 +178,7 @@ void pico9918_config_prepare_save(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t
   config[PICO9918_CONF_PENDING_CANCEL]  = 0;
   config[PICO9918_CONF_PENDING_CONFIRM] = 0;
   config[PICO9918_CONF_SAVE_TO_FLASH]   = 0;
+  config[PICO9918_CONF_RELOAD]          = 0;
 
   /* the initialised marker: entry 0 always 0, the rest carrying alpha 0xf */
   config[PICO9918_CONF_PALETTE_IDX_0]     = 0;

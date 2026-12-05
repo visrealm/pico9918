@@ -156,7 +156,9 @@ typedef enum
 
   PICO9918_CONF_MDE1_PROBE = 206, // V9938 builds: write N (1-63) to arm; reads PICO9918_MDE1_PASS, _INVERTED or _FAIL once N writes arrived
 
-  // 207-245: free (246-251 only after checking the configurator sentinels)
+  PICO9918_CONF_RELOAD = 207, // host command: reload the stored config on the thread that writes flash
+
+  // 208-245: free (246-251 only after checking the configurator sentinels)
 
   // commands (configurator writes 1 to trigger)
   PICO9918_CONF_SAVE_FORCED     = 252,

@@ -176,10 +176,12 @@ int main(void)
     pico9918_config_prepare_save(config, HW_V1_X);
     config[PICO9918_CONF_SAVE_TO_FLASH]   = 1;
     config[PICO9918_CONF_PENDING_CONFIRM] = 1;
+    config[PICO9918_CONF_RELOAD]          = 1;
 
     pico9918_config_validate(config, HW_V1_X);
     check("stored save command survived", 0, config[PICO9918_CONF_SAVE_TO_FLASH]);
     check("stored confirm command survived", 0, config[PICO9918_CONF_PENDING_CONFIRM]);
+    check("stored reload command survived", 0, config[PICO9918_CONF_RELOAD]);
   }
 
   /* 8. no field may be stamped later than the build that carries it. A firmware upgrade
