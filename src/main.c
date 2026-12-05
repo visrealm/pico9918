@@ -104,6 +104,10 @@ int __in_flash_func(main)(void)
 
   readConfig(pico9918_config());
   applyPendingDisplay(pico9918_config());
+
+  // TRAP: the V9938 base must be set before the bus is up - its switch resets every register
+  pico9918_config_apply_now(true);
+  pico9918_config_schedule_apply(true);
   updateDispDriver();
 
   // LOAD-BEARING: the system clock must reach its configured preset before core 1
