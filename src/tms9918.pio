@@ -20,46 +20,55 @@
 ;              |    |reg | status |  data  | pindir |
 ;
 ;
-; fifo isr   0b|000|rrrr|ssssssss|dddddddd|11111111|m|
+; fifo isr  
+; if mode==1 0b|000|rrrr|ssssssss|dddddddd|11111111|m|
 ;              |   |reg | status |  data  | pindir |o|
 ;              |   |    |        |        |        |d|
 ;              |   |    |        |        |        |e|
 ;
-;            only the mode bit is meaningful when mode==0
+; if mode==0 0b|m|
+;              |o|
+;              |d|
+;              |e|
 ;
 
 .program tmsRead
 .define public CSR_PIN 26
 
-  pull block
-  mov x, osr        ; ensure we have a valid fifo value in x
+; TRAP: `pull noblock` on an empty fifo copies x into osr, so tmsBusInit must
+; seed x before this runs.
 
 .wrap_target
-releaseBus:
+waitRelease:
   mov osr, null       ; change CD0-7 pindirs to inputs
   wait 1 gpio CSR_PIN ; wait for CSR to go high (inactive)
-  out pindirs, 8
-  mov isr, null
+  ; Require a stable HIGH before re-arming. A brief HIGH excursion while
+  ; /CSR remains asserted must not become a second read.
+  out pindirs, 8 [8]
+  jmp pin pullLoop
+  jmp waitRelease
 
 pullLoop:
   pull noblock      ; continuously empty the tx fifo
   mov x, osr        ; since we want the latest value
   jmp pin pullLoop
 
-  out pindirs, 8    ; drive at once. U5 turned toward the host on the CSR edge,
-  out pins, 8   [8] ; so anything later leaves it driving an undriven input
-  jmp pin releaseBus ; ~32 ns settled? if CSR bounced back HIGH, release and re-arm
+  ; TRAP: drive before the settle. U5 turns toward the host on the /CSR edge, so
+  ; any later leaves it relaying an undriven input onto the host bus.
+  out pindirs, 8
+  out pins, 8   [6] ; data byte; with the line above, ~32 ns of CSR settling
+  jmp pin waitRelease ; CSR bounced back HIGH: release the bus and re-arm
 
   in pins, 1        ; read MODE pin (debounce verified, CSR is stable LOW)
   mov y, isr        ; y contains MODE state
 
   jmp !y, endPart ; still 1? loop, otherwise, let's read
 
-readStatus:
+readStatus:  
   out pins, 8       ; output the status byte
-endPart:
   mov isr, x        ; make this status value available
-  in y, 1           ; the MODE we acted on, so the cpu can't decide differently
+endPart:
+  in y, 1           ; TRAP: the MODE acted on above, never a fresh sample
   push              ; push ^^^ back to cpu to process
 .wrap
 
@@ -70,6 +79,11 @@ endPart:
 ;            state at CSW going low in the high 16-bits
 ;            state at CSW going high in the low 16-bits
 ;
+;            LOAD-BEARING: MODE is sampled one cycle after the falling edge.
+;            th(WL-A) guarantees it for only 30 ns, so any delay before that
+;            sample lands outside the window and control writes reach the data
+;            port. The confirm delay belongs after it, never before.
+;
 ; fifo isr   0b|x|m|w|r|xxxx|dddddddd|x|m|w|r|xxxx|dddddddd|
 ;              | |o|r|e|    |  CD0-7 | | | | |    |  CD0-7 |
 ;              | |d|i|a|    | ignore | | | | |    |        |
@@ -79,11 +93,10 @@ endPart:
 .program tmsWrite
 .define public CSW_PIN 27
 
-startWrite:
+waitStart:
   wait 0 gpio CSW_PIN       ; wait for CSW to go active (low)
-  in pins, 16         [5]   ; sample at the edge (th(WL-A) is 30ns), then hold out the
-                            ; ~20 ns entry window. tw(WL) is 200ns, so a real cycle outlasts it
-  jmp pin startWrite        ; CSW high again? it was a glitch. discard and re-arm
+  mov y, pins         [7]   ; grab the initial (mode) state, one cycle after the edge
+  jmp pin waitStart         ; CSW back HIGH already: a glitch, not a cycle
 pollWriteLoop:
   mov x, pins               ; continuously grab pin state
   jmp pin captureWrite      ; and wait for csw high
@@ -93,6 +106,6 @@ captureWrite:
   jmp pin confirmed         ; if CSW still HIGH, it's stable
   jmp pollWriteLoop         ; if CSW bounced back LOW, retry
 confirmed:
+  in y, 16                  ; MODE, as it was at the falling edge
   in x, 16                  ; grab the final state (CSW confirmed stable HIGH)
-  push                      ; not autopush: a discarded cycle leaves the isr partly filled
 .wrap

@@ -1,17 +1,94 @@
 # Changelog
 
-Every released version of the PICO9918 firmware and configurator. Dates are the release dates on
-[Releases](https://github.com/visrealm/pico9918/releases), where the full notes and installation
-instructions for each version live. For per-version detail, including which configuration setting
-arrived in which version, see
+Every released version of the PICO9918 firmware and configurator, plus the version in development.
+Dates are the release dates on [Releases](https://github.com/visrealm/pico9918/releases), where the
+full notes and installation instructions for each version live. For per-version detail, including
+which configuration setting arrived in which version, see
 [Firmware Version History](https://github.com/visrealm/pico9918/wiki/Firmware-Version-History).
+What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
-## Unreleased
+## v1.3.0 - 2026-12-05
 
-Work past v1.2.2 lives on branches and is not downloadable.
+The largest F18A release since F18A support arrived. Every display mode now runs through one shared tile pipeline instead of carrying
+its own special case, so features that existed in only some modes exist in all of them, and the
+shared path is faster than the per-mode code it replaced.
+
+### Added
+
+* Tile layer 2, horizontal and vertical scrolling, enhanced colour mode (ECM) and position-based
+  attributes in every display mode, Graphics II, Multicolor and 40-column text included. These
+  previously reached only Graphics I and 80-column text.
+* 80-column text at eight bits a pixel on the PICO9918 PRO, which brings the tile palette select,
+  ECM and the bitmap layer to TEXT80. Four bits a pixel cannot carry them, so this is a PRO
+  capability; the PICO9918 keeps the packed 80-column line.
+* Scanline interrupts as an interrupt source of their own, enabled by R0 bit 4 and latched in
+  status register 1 until the host reads it. They previously borrowed the frame flag and R1's
+  interrupt enable.
+* A `RENDER` row on the performance diagnostic overlay, giving the average per-scanline render time
+  in microseconds beside the frame time. The overlay font has been redrawn.
+* A debugger interface in pico9918-core: hide a layer without the guest noticing, edit the GPU's
+  registers and the status registers, and run the GPU to a breakpoint.
+* Pre-release builds say so: the splash, the diagnostic `FWVER` row, picotool and the
+  configurator's device information all show the alpha, beta or rc number. Final releases look
+  exactly as before.
+
+### Changed
+
+* Faster per-scanline rendering in every display mode, faster GPU execution on both boards, and
+  GPU block copies that no longer move a byte at a time.
+* The TMS9918A and F18A emulation is now
+  [pico9918-core](https://github.com/visrealm/pico9918-core), published as a library in its own
+  right for emulator authors. The firmware builds the copy in `core/`, so a host and a board run
+  the same renderer. Nothing about the device changes.
+* The resident GPU program image is gone. It is an SPI flash command server and there is no SPI
+  flash here to serve, so four of its five handlers could never do anything and the fifth
+  duplicated the DMA engine. No configurator ROM or released software used it.
+* Validating and saving a settings block takes the board revision alone, where it used to take a
+  four-byte identity a host filled in. Three of those four bytes were facts the library already
+  held: it stamps its own version, and the MCU follows the revision. Nothing about a board's
+  stored settings changes, but the call and its struct do.
+* The host bus interface sustains faster back-to-back reads: a scanline with nothing new to display
+  no longer holds the bus off.
+* The configurator ROM is sized to the firmware it carries rather than fixed at 256 KB.
+* The configurator's Output menu is now Video, and CRT scanlines and Scanline sprites moved into it.
+* Saving a change to the output driver, VGA mode or SCART mode now says a reboot is required, as a
+  clock change already did.
+
+### Fixed
+
+* A stored setting holding a value the firmware does not recognise, whether stray data or a value
+  saved by a later firmware, is reset on its own rather than resetting every setting. Downgrading
+  from a later firmware keeps every setting this one understands.
+* The backdrop and 40-column text take the tile palette select.
+* A locked device masks a register write above R7 to three bits and aliases it onto R0-R7, the way
+  a TMS9918A does, instead of ignoring it. Writes are still ignored where R0 bit 2 (M4) is set,
+  which is the F18A's own rule, and it is the aliasing that software setting up 80 columns by
+  writing VR0 through VR15 depends on.
+* GPU DMA: a width or height of 0 means 256, and a transfer running past the end of the 64 KB map
+  wraps into it rather than out of it. A finished transfer clears only its trigger byte at 0x8008,
+  leaving 0x8009 alone.
+* A brief HIGH on /CSR during a read no longer counts as a second read.
+* With R50 bit 0 clear, its power-on value, ECM0 tile layer 2 covers sprites as on the F18A, where
+  sprites used to show through it.
+* A full-width opaque priority bitmap layer no longer hides tile layer 2, which the F18A draws over
+  it.
+* Status register 15 returns the value of the register a read-address write names, as the F18A
+  latches it, rather than the status number R15 last selected.
+* Status register 0 reports a fifth-sprite number of 0 where there is no fifth sprite, rather than
+  a constant 31.
+* R50 bit 2 drives the simulated scanlines, so software that asks for the effect gets it. The
+  configurator setting is now the power-on default for that bit rather than a second owner of it.
+* R30 holds the five bits the F18A has, and 31 lifts the scanline sprite limit, so 32 sprites
+  share a line rather than 31. A write of 0, or a register reset through R50, restores the
+  configured scanline sprite limit, as the F18A restores its jumper setting.
+* Power-on, a host reset and a register reset through R50 all leave R7 at 0x1F, as the F18A does,
+  so the backdrop is white until software sets it.
+* The elapsed-time counter in status registers 6-11 counts only while R15 bit 4 is set, holds its
+  count while stopped, and changes the status registers only on a snapshot. Stopping it used to
+  take a snapshot, and restarting it lost the count.
 
 ## v1.2.2 - 2026-11-22
 

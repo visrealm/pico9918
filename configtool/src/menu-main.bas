@@ -100,7 +100,7 @@ renderMenuRow: PROCEDURE
     END IF
     configDirty = configDirty OR ((optId = CONF_MENU_PALETTE) AND g_paletteDirty)
     configDirty = configDirty OR ((optId = CONF_MENU_DIAG) AND g_diagDirty)
-    configDirty = configDirty OR ((optId = CONF_MENU_OUTPUT) AND g_outputDirty)
+    configDirty = configDirty OR ((optId = CONF_MENU_VIDEO) AND g_videoDirty)
     
     ' if the config option is "dirty" output an asterix next to it
     IF configDirty THEN
@@ -231,7 +231,7 @@ menuLoop: PROCEDURE
         RENDER_MENU_ROW(lastMenuIndex)
         RENDER_MENU_ROW(g_currentMenuIndex)
 
-        IF g_currentMenuIndex <> 1 THEN GOSUB hideSprites
+        IF g_currentMenuIndex <> MENU_INDEX_SPRITES THEN GOSUB hideSprites
         IF NOT valueChanged THEN GOSUB delay
     END IF
     END
@@ -247,19 +247,13 @@ mainMenu: PROCEDURE
     g_currentMenuIndex = oldIndex
 
     GOSUB renderMainMenu
-    GOSUB initSprites
 
     GOSUB delay
 
     ' main menu loop
     WHILE 1
 
-        IF g_currentMenuIndex = 1 THEN
-            GOSUB animateSprites  ' do this first to ensure it's done within a frame
-        ELSE
-            WAIT
-        END IF
-
+        WAIT
 
         GOSUB menuLoop
 
@@ -275,10 +269,6 @@ mainMenu: PROCEDURE
             menu = 0
 
             SELECT CASE vdpOptId
-                CASE CONF_CRT_SCANLINES
-                    VDP_REG(50) = currentValueIndex * $04
-                CASE CONF_SCANLINE_SPRITES
-                    VDP_REG(30) = pow2(currentValueIndex + 2)
             	CASE CONF_MENU_FIRMWARE
                     menu = MENU_ID_FIRMWARE
             	CASE CONF_MENU_INFO
@@ -287,8 +277,8 @@ mainMenu: PROCEDURE
                     menu = MENU_ID_DIAG
             	CASE CONF_MENU_PALETTE
                     menu = MENU_ID_PALETTE
-            	CASE CONF_MENU_OUTPUT
-                    menu = MENU_ID_OUTPUT
+            	CASE CONF_MENU_VIDEO
+                    menu = MENU_ID_VIDEO
             	CASE CONF_MENU_RESET
                     GOSUB resetOptions
             	CASE CONF_MENU_SAVE
@@ -345,9 +335,9 @@ confirmationMenuLoop: PROCEDURE
     END
 
 successMessage: PROCEDURE
-    ' if the clock frequency has changed... inform reboot
+    ' if a setting that applies at boot has changed... inform reboot
     PRINT AT XY(0, MENU_HELP_ROW), " Success! "
-    IF clockChanged THEN
+    IF rebootNeeded THEN
         PRINT "** Reboot required ** "
     ELSE
         PRINT " Configuration saved  "

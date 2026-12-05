@@ -34,14 +34,16 @@ firmwareMenu: PROCEDURE
     DRAW_TITLE("FIRMWARE UPDATE")
 
     PRINT AT XY(4, g_menuTopRow + 0), "Current version : v",verMajor, ".", verMinor, ".", verPatch
+    preValue = verPre: GOSUB printPrerelease
     PRINT AT XY(4, g_menuTopRow + 1), "New version     : v",FIRMWARE_MAJOR_VER,".",FIRMWARE_MINOR_VER,".",FIRMWARE_PATCH_VER
+    preValue = FIRMWARE_PRERELEASE: GOSUB printPrerelease
 
 
 #if BANKED_COMBINED
 
     ' Determine which firmware section to use based on detected hardware
     VDP_STATUS_REG = 12
-    VDP_REG(58) = CONF_PICO_MODEL
+    VDP_REG(58) = PICO9918_CONF_PICO_MODEL
     fwModel = VDP_STATUS
     VDP_STATUS_REG0
     IF fwModel = PICO_MODEL_RP2350 THEN
@@ -238,7 +240,7 @@ firmwareWriteAndVerify: PROCEDURE
     'PRINT AT XY(5, a_popupTop), "Firmware write "
     IF STATUS THEN
      '   PRINT "success"
-        clockChanged = TRUE
+        rebootNeeded = TRUE
         GOSUB successMessage
     ELSE
       '  PRINT "failed"

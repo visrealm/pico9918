@@ -22,7 +22,7 @@ CONST MENU_ID_INFO     = 1
 CONST MENU_ID_DIAG     = 2
 CONST MENU_ID_PALETTE  = 3
 CONST MENU_ID_FIRMWARE = 4
-CONST MENU_ID_OUTPUT   = 5
+CONST MENU_ID_VIDEO    = 5
 
 ' Pico9918Options index, name[16], values index, num values,help[32]
 CONST CONF_COUNT      = 160 ' number of primary config options
@@ -39,47 +39,10 @@ CONST CONF_STRUCT_LEN = (CONF_HELP + CONF_HELP_LEN)
 CONST CONF_VALUE_LABEL_LEN = 6
 
 ' -------------------------------
-' PICO9918 Config Ids.
-' See Pico9918Options enum in main.c
-CONST CONF_PICO_MODEL       = 0
-CONST CONF_HW_VERSION       = 1
-CONST CONF_SW_VERSION       = 2
-CONST CONF_SW_PATCH_VERSION = 3
-CONST CONF_CLOCK_TESTED     = 4
-CONST CONF_DISP_DRIVER      = 5
-' ^^^ read only
-
-' now the read/write ones
-CONST CONF_CRT_SCANLINES    = 8         ' 0 (off) or 1 (on)
-CONST CONF_SCANLINE_SPRITES = 9         ' 0 - 3 where value = (1 << (x + 2))
-CONST CONF_CLOCK_PRESET_ID  = 10        ' 0 - 2 see ClockSettings in main.c
-CONST CONF_SCART_MODE       = 11        ' 0 = PAL 576i, 1 = NTSC 480i, 2 = PAL 288p, 3 = NTSC 240p
-CONST CONF_DISP_DRIVER_PREF = 13        ' 0 = AUTO, 1 = force VGA, 2 = force SCART
-CONST CONF_VGA_MODE         = 14        ' 0 = 480p60 (extensible)
-CONST CONF_DIAG             = 16
-CONST CONF_DIAG_REGISTERS   = 17
-CONST CONF_DIAG_PERFORMANCE = 18
-CONST CONF_DIAG_PALETTE     = 19
-CONST CONF_DIAG_ADDRESS     = 20
-' ^^^ read/write config IDs
-
-' pending-block mirror (read) and command bytes (write 1 to trigger)
-CONST CONF_PENDING_STATE        = 200
-CONST CONF_PENDING_DRIVER_PREF  = 201
-CONST CONF_PENDING_VGA_MODE     = 202
-CONST CONF_PENDING_SCART_MODE   = 203
-CONST CONF_PENDING_CLOCK_PRESET = 204
-CONST CONF_SAVE_FORCED          = 252
-CONST CONF_PENDING_CANCEL       = 253
-CONST CONF_PENDING_CONFIRM      = 254
-
-' must match firmware src/config.h
-CONST PENDING_STATE_CONFIRMED = $C0
-CONST PENDING_STATE_PENDING   = $9E
-CONST PENDING_STATE_ARMED     = $A0
-
-' now the "special" config IDs
-CONST CONF_SAVE_TO_FLASH    = 255
+' PICO9918 Config Ids and pending states. Generated from the library's
+' authoritative pico9918_config.h by tools/config2bas.py - never declare a
+' PICO9918_CONF_* byte index or a PICO9918_PENDING_STATE_* value here.
+INCLUDE "config-ids.bas"
 ' -------------------------------
 
 CONST CONF_MENU_PALETTE     = 251
@@ -91,7 +54,7 @@ CONST CONF_MENU_SAVE        = 250
 CONST CONF_MENU_FIRMWARE    = 249
 CONST CONF_MENU_OK          = 248
 CONST CONF_MENU_CANCEL      = 247
-CONST CONF_MENU_OUTPUT      = 246
+CONST CONF_MENU_VIDEO       = 246
 
 DEF FN MENU_DATA(I, C) = configMenuData((I) * CONF_STRUCT_LEN + (C))
 DEF FN SET_MENU(I) = g_currentMenu = I
@@ -116,7 +79,7 @@ INCLUDE "menu-main.bas"
 INCLUDE "menu-firmware.bas"
 INCLUDE "menu-info.bas"
 INCLUDE "menu-diag.bas"
-INCLUDE "menu-output.bas"
+INCLUDE "menu-video.bas"
 INCLUDE "menu-confirm.bas"
     ' =========================================================================
     ' PROGRAM ENTRY
@@ -127,7 +90,7 @@ main: PROCEDURE
     g_currentMenuIndex = 0                  ' current menu index
     g_paletteDirty = FALSE
     g_diagDirty = FALSE
-    g_outputDirty = FALSE
+    g_videoDirty = FALSE
     g_resetPending = FALSE
 
     ' setup the screen
@@ -151,18 +114,21 @@ main: PROCEDURE
         statReg = VDP_STATUS
 
         verPatch = 0
+        verPre = 0
 
         IF (statReg AND $E8) = $E8 THEN
             VDP_STATUS_REG = 12  ' config
-            VDP_REG(58) = CONF_SW_VERSION
+            VDP_REG(58) = PICO9918_CONF_SW_VERSION
             optValue = VDP_STATUS
             verMajor = optValue / 16
             verMinor = optValue AND $0f
-            VDP_REG(58) = CONF_SW_PATCH_VERSION
+            VDP_REG(58) = PICO9918_CONF_SW_PATCH_VERSION
             verPatch = VDP_STATUS
-            VDP_REG(58) = CONF_PICO_MODEL
+            VDP_REG(58) = PICO9918_CONF_SW_PRERELEASE
+            verPre = VDP_STATUS
+            VDP_REG(58) = PICO9918_CONF_PICO_MODEL
             picoModel = VDP_STATUS
-            VDP_REG(58) = CONF_HW_VERSION
+            VDP_REG(58) = PICO9918_CONF_HW_VERSION
             optValue = VDP_STATUS
             hwMajor = optValue / 16
             hwMinor = optValue AND $0f
@@ -262,7 +228,7 @@ main: PROCEDURE
         VDP_REG(24) = $11
         
         WHILE 1
-            ON g_currentMenu GOSUB mainMenu, deviceInfoMenu, diagMenu, paletteMenu, firmwareMenu, outputMenu
+            ON g_currentMenu GOSUB mainMenu, deviceInfoMenu, diagMenu, paletteMenu, firmwareMenu, videoMenu
             VDP_DISABLE_INT
             GOSUB clearScreen
         WEND

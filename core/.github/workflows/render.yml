@@ -1,0 +1,76 @@
+name: Render
+
+# What the renderer computes: full-frame goldens, the palette-to-framebuffer path
+# at both line widths, the GPU's pacing and its instruction set, the TMS9918A runtime
+# personality, the runtime chip switch, and two instances proving no scanline state is
+# shared between them.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  goldens:
+    name: Golden frames
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh goldens
+
+  pixels:
+    name: Pixel path
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh pixels
+
+  gpu:
+    name: GPU pacing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh gpu
+
+  gpucore:
+    name: GPU instruction set
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh gpucore
+
+  debug:
+    name: Debugger surface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh debug
+
+  tms9918:
+    name: TMS9918A personality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh tms9918
+
+  chip:
+    name: Runtime chip switch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh chip
+
+  multi:
+    name: Multi-instance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/env
+      - run: tools/ci.sh multi

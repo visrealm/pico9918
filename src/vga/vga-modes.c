@@ -1,4 +1,7 @@
-/*
+/**
+ * \file
+ * \brief the timing tables for the known VGA and RGBs display modes
+ *
  * Project: pico9918 - vga
  *
  * Copyright (c) 2024 Troy Schrapel
@@ -6,20 +9,18 @@
  * This code is licensed under the MIT license
  *
  * https://github.com/visrealm/pico9918
- *
  */
 
 #include "vga-modes.h"
+#include "../xip.h"
 
 #include <string.h>
 
 void vgaUpdateTotalPixels(VgaSyncParams* params);
 
-/*
- * Base timing parameters for all modes (progressive and interlaced)
- * References: http://tinyvga.com/vga-timing
- */
-typedef struct {
+/** \brief base timing for every mode, progressive and interlaced */
+typedef struct
+{
   uint32_t pixelClockKHz;
   VgaSyncParams hSyncParams;
   VgaSyncParams vSyncParams;
@@ -27,29 +28,29 @@ typedef struct {
 } VgaModeBase;
 
 
-/*
- * Composite sync extension parameters (PAL/NTSC only)
- */
-typedef struct {
+/** \brief the field timing a composite sync mode needs (PAL/NTSC only) */
+typedef struct
+{
   uint8_t numFields;
   uint8_t interlacedFieldOrder;
   uint8_t shortPulsePixels;
   VgaFieldParams fields[VGA_MAX_FIELDS];
 } VgaModeScart;
 
-#define VGA_MODE_COUNT (RGBS_NTSC_720_240p_60HZ + 1)
+#define VGA_MODE_COUNT      (RGBS_NTSC_720_240p_60HZ + 1)
 #define VGA_BASE_MODE_COUNT (RGBS_NTSC_720_480i_60HZ + 1)
-#define FIRST_SCART_MODE RGBS_PAL_720_576i_50HZ
-#define SCART_MODE_COUNT (VGA_MODE_COUNT - FIRST_SCART_MODE)
+#define FIRST_SCART_MODE    RGBS_PAL_720_576i_50HZ
+#define SCART_MODE_COUNT    (VGA_MODE_COUNT - FIRST_SCART_MODE)
 
-// References:
-// http://tinyvga.com/vga-timing/640x480@60Hz
-// http://tinyvga.com/vga-timing/640x400@70Hz
-// http://tinyvga.com/vga-timing/800x600@60Hz
-// http://tinyvga.com/vga-timing/1024x768@60Hz
-// http://tinyvga.com/vga-timing/1280x1024@60Hz
-
-static const VgaModeBase vgaModeBase[VGA_BASE_MODE_COUNT] = {
+// clang-format off
+/** \brief base timing for each mode, indexed by VgaMode
+ *  \see http://tinyvga.com/vga-timing/640x480@60Hz
+ *  \see http://tinyvga.com/vga-timing/640x400@70Hz
+ *  \see http://tinyvga.com/vga-timing/800x600@60Hz
+ *  \see http://tinyvga.com/vga-timing/1024x768@60Hz
+ *  \see http://tinyvga.com/vga-timing/1280x1024@60Hz
+ */
+static const VgaModeBase __cold_in_flash("vgamodes") vgaModeBase[VGA_BASE_MODE_COUNT] = {
   [VGA_640_480_60HZ] = {
     .pixelClockKHz = 25175,
     .hSyncParams = {
@@ -188,16 +189,13 @@ static const VgaModeBase vgaModeBase[VGA_BASE_MODE_COUNT] = {
     .frameRateHz = 60.0f
   },
 };
+// clang-format on
 
-/*
- * Composite sync mode extensions
- * Indexed by (mode - FIRST_SCART_MODE)
- *
- * All DMA transfers are 4 words (one full line = 2 half-lines).
- * EQ (short sync) pulse: ~2us
- * LS (long sync) pulse: halfLine - EQ (derived automatically)
+// clang-format off
+/** \brief composite sync field structure, indexed by (mode - FIRST_SCART_MODE)
+ *  \note  the LS (long sync) pulse is derived as half-line minus the EQ pulse
  */
-static const VgaModeScart vgaModeScart[SCART_MODE_COUNT] = {
+static const VgaModeScart __cold_in_flash("vgamodes") vgaModeScart[SCART_MODE_COUNT] = {
   [RGBS_PAL_720_576i_50HZ - FIRST_SCART_MODE] = {
     .numFields = 2,
     // PAL: field 0 is lower raster position
@@ -305,18 +303,17 @@ static const VgaModeScart vgaModeScart[SCART_MODE_COUNT] = {
     }
   },
 };
+// clang-format on
 
-/*
- * populate VgaParams for known vga modes
- */
+/** \brief populate VgaParams for a known vga mode */
 VgaParams vgaGetParams(VgaMode mode)
 {
-  VgaParams params = { 0 };
+  VgaParams params = {0};
 
-  if (mode >= VGA_MODE_COUNT)
-    return params;
+  if (mode >= VGA_MODE_COUNT) return params;
 
-  const VgaModeBase* base = &vgaModeBase[mode < VGA_BASE_MODE_COUNT ? mode : FIRST_SCART_MODE + ((mode - FIRST_SCART_MODE) & 1)];
+  const VgaModeBase* base =
+    &vgaModeBase[mode < VGA_BASE_MODE_COUNT ? mode : FIRST_SCART_MODE + ((mode - FIRST_SCART_MODE) & 1)];
   params.pixelClockKHz = base->pixelClockKHz;
   params.hSyncParams   = base->hSyncParams;
   params.vSyncParams   = base->vSyncParams;
@@ -324,12 +321,12 @@ VgaParams vgaGetParams(VgaMode mode)
 
   if (mode >= FIRST_SCART_MODE)
   {
-    const VgaModeScart* ilc = &vgaModeScart[mode - FIRST_SCART_MODE];
-    params.compositeSync       = true;
-    params.numFields           = ilc->numFields;
-    params.interlacedFieldOrder = ilc->interlacedFieldOrder;
-    params.shortPulsePixels    = ilc->shortPulsePixels;
-    memcpy(params.fields, ilc->fields, sizeof(ilc->fields));
+    const VgaModeScart* scart   = &vgaModeScart[mode - FIRST_SCART_MODE];
+    params.compositeSync        = true;
+    params.numFields            = scart->numFields;
+    params.interlacedFieldOrder = scart->interlacedFieldOrder;
+    params.shortPulsePixels     = scart->shortPulsePixels;
+    memcpy(params.fields, scart->fields, sizeof(scart->fields));
   }
 
   if (params.pixelClockKHz && params.hSyncParams.displayPixels && params.vSyncParams.displayPixels)
@@ -338,7 +335,7 @@ VgaParams vgaGetParams(VgaMode mode)
     vgaUpdateTotalPixels(&params.vSyncParams);
 
     float scanlineTimeSeconds = 1.0f / (params.pixelClockKHz * 1000.0f) * params.hSyncParams.totalPixels;
-    float frameTimeSeconds = scanlineTimeSeconds * params.vSyncParams.totalPixels;
+    float frameTimeSeconds    = scanlineTimeSeconds * params.vSyncParams.totalPixels;
 
     params.hSyncParams.freqHz = 1.0f / scanlineTimeSeconds;
     params.vSyncParams.freqHz = 1.0f / frameTimeSeconds;
@@ -349,42 +346,33 @@ VgaParams vgaGetParams(VgaMode mode)
   return params;
 }
 
-/*
- * set the scale/multiplier of virtual pixel size
- */
+/** \brief set both pixel scales */
 bool setVgaParamsScale(VgaParams* params, int pixelScale)
 {
-  return setVgaParamsScaleX(params, pixelScale) &&
-    setVgaParamsScaleY(params, pixelScale);
+  return setVgaParamsScaleX(params, pixelScale) && setVgaParamsScaleY(params, pixelScale);
 }
 
-bool setVgaParamsScaleXY(VgaParams* params, int pixelScaleX, int pixelScaleY)
-{
-  return setVgaParamsScaleX(params, pixelScaleX) &&
-    setVgaParamsScaleY(params, pixelScaleY);
-}
-
+/** \brief set the horizontal pixel scale */
 bool setVgaParamsScaleX(VgaParams* params, int pixelScale)
 {
   if (!params || pixelScale < 1) return false;
 
-  params->hPixelScale = pixelScale;
+  params->hPixelScale    = pixelScale;
   params->hVirtualPixels = (params->hSyncParams.displayPixels / params->hPixelScale);
   return true;
 }
 
+/** \brief set the vertical pixel scale */
 bool setVgaParamsScaleY(VgaParams* params, int pixelScale)
 {
   if (!params || pixelScale < 1) return false;
 
-  params->vPixelScale = pixelScale;
+  params->vPixelScale    = pixelScale;
   params->vVirtualPixels = (params->vSyncParams.displayPixels / params->vPixelScale);
   return true;
 }
 
-/*
- * update total number of pixels
- */
+/** \brief sum the display, porch and sync counts into totalPixels */
 void vgaUpdateTotalPixels(VgaSyncParams* params)
 {
   if (params)

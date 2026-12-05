@@ -2,13 +2,13 @@
 
 A drop-in replacement for a classic TMS9918A VDP powered by the Raspberry Pi Pico RP2040 (and RP2350) microcontroller.
 
-<p align="left"><a href="img/pico9918_v1_2_top_sm.jpg"><img src="img/pico9918_v1_2_top_sm.jpg" alt="PICO9918 v1.2 Top" width="400px"></a> <a href="img/pico9918_v1_2_bottom_sm.jpg"><img src="img/pico9918_v1_2_bottom_sm.jpg" alt="PICO9918 v1.2 Top" width="406px"></a></p>
+<p align="left"><a href="img/pico9918_v1_2_top_sm.jpg"><img src="img/pico9918_v1_2_top_sm.jpg" alt="PICO9918 v1.2 Top" width="400px"></a> <a href="img/pico9918_v1_2_bottom_sm.jpg"><img src="img/pico9918_v1_2_bottom_sm.jpg" alt="PICO9918 v1.2 Bottom" width="406px"></a></p>
 
 The PICO9918 PRO can replace all classic VDP models (TMS9918, TMS9918A, TMS9928A, TMS9929A, TMS9118, TMS9128, TMS9129), providing a crisp VGA, HDMI or SCART RGB signal from your retrocomputer.
 
 The PICO9918 has been tested on over 30 classic models of TI-99, Coleco, MSX, NABU, Memotech, Sega and many more. See the [full list below](#supported-devices).
 
-The TMS9918A emulation is handled by my [vrEmuTms9918 library](https://github.com/visrealm/vrEmuTms9918) which is included as a submodule here.
+The TMS9918A emulation is handled by my [pico9918-core library](https://github.com/visrealm/pico9918-core), vendored here in `core/`.
 
 ## Contents
 
@@ -43,7 +43,7 @@ Every machine below has been tested and confirmed working. Each family has a wik
 | [Memotech MTX](https://en.wikipedia.org/wiki/Memotech_MTX) | MTX500 | [All models](https://github.com/visrealm/pico9918/wiki/Memotech-MTX) |
 | [Sord M5](https://en.wikipedia.org/wiki/Sord_M5) | Sord M5 | [All models](https://github.com/visrealm/pico9918/wiki/Sord-M5) |
 | [Powertran Cortex](http://powertrancortex.com/) | Cortex | [All models](https://github.com/visrealm/pico9918/wiki/Powertran-Cortex) |
-| Homebrew | Troy Schrapel's [HBC-56](https://github.com/visrealm/hbc-56),  Digicool Things [MECB](https://digicoolthings.com/minimalist-europe-card-bus-mecb), Stuart Connor's [TM990](http://www.stuartconner.me.uk/tm990/tm990.htm), John Winans' [Z80-Retro](https://github.com/Z80-Retro), Martin's [Z80Ardu](https://www.dev-tronic.de/?p=74) | [All projects](https://github.com/visrealm/pico9918/wiki/Homebrew-Projects) |
+| Homebrew | Troy Schrapel's [HBC-56](https://github.com/visrealm/hbc-56), Digicool Things [MECB](https://digicoolthings.com/minimalist-europe-card-bus-mecb), Stuart Connor's [TM990](http://www.stuartconner.me.uk/tm990/tm990.htm), John Winans' [Z80-Retro](https://github.com/Z80-Retro), Martin's [Z80Ardu](https://www.dev-tronic.de/?p=74) | [All projects](https://github.com/visrealm/pico9918/wiki/Homebrew-Projects) |
 
 Any other machine using a TMS9918, TMS9918A, TMS9928A, TMS9929A, TMS9118, TMS9128 or TMS9129 in a standard 40-pin DIP socket should also work. There are no known unsupported devices. If you have tested the PICO9918 on a machine that isn't listed, please let me know and I'll happily add it. :)
 
@@ -128,7 +128,7 @@ Schematics and Gerbers are available in [/pcb](pcb)
 
 If you're not interested in building the firmware yourself, you'll find the latest firmware in the [Releases](https://github.com/visrealm/pico9918/releases).
 
-To install, just hold the 'BOOT' button while plugging the Pico into a PC, then drag the pico9918.uf2 file on to the new USB drive which should have the volume label RPI-RP2. The Pico will restart (and disconnect) automatically.
+To install, just hold the 'BOOT' button while plugging the Pico into a PC, then drag the pico9918.uf2 file on to the new USB drive, whose volume label is RPI-RP2 on the PICO9918 and RP2350 on the PICO9918 PRO. The Pico will restart (and disconnect) automatically.
 
 For detailed information on firmware installation, output modes, and updates, see the [Firmware](https://github.com/visrealm/pico9918/wiki/Firmware) wiki page. For what changed in each release, see [CHANGELOG.md](CHANGELOG.md).
 
@@ -161,13 +161,17 @@ If you're not interested in building the configurator yourself, you'll find the 
 
 ## Roadmap
 
-[ROADMAP.md](ROADMAP.md) sets out what is planned for the firmware and roughly in what order: a rewritten tile pipeline and the extraction of the rendering core into a reusable library in v1.3.0, the remaining F18A behaviour gaps in v1.4.0, and V9938 support in v2.0.0. It also spells out what the version numbers mean, in particular that the configuration layout never changes on a patch release.
+[ROADMAP.md](ROADMAP.md) sets out what is planned for the firmware and roughly in what order: a rewritten tile pipeline and the extraction of the rendering core into a reusable library in v1.3.0, and V9938 support in v2.0.0. It also spells out what the version numbers mean, in particular that the configuration layout never changes on a patch release.
 
 It is a direction rather than a commitment, and it deliberately carries no dates - items move between versions as work lands. Anything not listed is unscheduled rather than rejected, so if there is something you would like to see, open an issue and it can be considered. For what has already shipped, see [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
 Just fitted a board? Start with [Getting Started](https://github.com/visrealm/pico9918/wiki/Getting-Started). For everything else, covering hardware setup, firmware, the configurator, supported devices, F18A compatibility and more, visit the **[PICO9918 Wiki](https://github.com/visrealm/pico9918/wiki)**.
+
+For working on the firmware itself, see **[DEBUGGING.md](DEBUGGING.md)** - the live test harness
+that drives the board over a debug probe and reads back exactly what the renderer produced, the
+benchmark ROM, and how to measure performance without measuring the instrument.
 
 ## Building
 
@@ -177,20 +181,24 @@ Build both firmware and configurator ROMs:
 ```bash
 # Automatic SDK download (recommended)
 mkdir build && cd build
-cmake .. -DPICO_SDK_FETCH_FROM_GIT=ON -DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1
-cmake --build .
+cmake .. -DPICO_SDK_FETCH_FROM_GIT=ON -DPICO_SDK_FETCH_FROM_GIT_TAG=2.1.1 -DPICO9918_BUILD_COMBINED=ON
+cmake --build . --target combined
+cmake --build . --target build_configurators
 ```
 
-Output in `build/dist/`: firmware `.uf2` file and configurator ROMs for all retro platforms.
+Output in `build/dist/`: the combined firmware `.uf2` and configurator ROMs for all retro platforms.
+
+For firmware alone, drop `-DPICO9918_BUILD_COMBINED=ON` and build the `firmware`
+target instead; `PICO_BOARD` defaults to `pico9918pro` (RP2350).
 
 Build settings can be overridden with `-D` flags or an optional, git-ignored `pico9918_config.cmake` in the project root - copy [`pico9918_config.cmake.template`](pico9918_config.cmake.template) to `pico9918_config.cmake` and edit it to get started. See [BUILDING.md](BUILDING.md).
 
 ### Platform-Specific Setup Required
 
 Each platform requires specific toolchain installation:
-- **Windows**: ARM GNU Toolchain 13.2.1-1.1, Python with pillow
-- **Linux**: `build-essential cmake python3 python3-pip git gcc-arm-none-eabi`  
-- **macOS**: Homebrew + ARM GNU Toolchain 13.2.1-1.1, may need `--break-system-packages`
+- **Windows**: ARM GNU Toolchain 15.2.Rel1, Python 3
+- **Linux**: `build-essential cmake python3 python3-pip git` plus ARM GNU Toolchain 15.2.Rel1
+- **macOS**: Homebrew + ARM GNU Toolchain 15.2.Rel1, may need `--break-system-packages`
 
 All platforms use **Raspberry Pi Pico SDK 2.1.1** specifically (newer versions may cause issues).
 
