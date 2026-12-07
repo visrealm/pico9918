@@ -46,6 +46,7 @@ import results
 import suite.scenes as scenes
 import suite.stages.freeze as freeze
 import suite.stages.gpu as gpu
+import v9938
 from console import Board, Server, catalogue, controls, golden_png
 from live9918 import (DPIDR, EXE, PICO_SDK, Live, OpenOcd, arm_probe, elf_image, open_board,
                       runs_image)
@@ -661,6 +662,29 @@ def test_bus(group):
     return "Host bus " + group, body, {"bus": True}
 
 
+def test_v9938(name, show=False):
+    if name not in (v9938.SHOWS if show else [g for g, _, _ in v9938.GROUPS]):
+        raise ValueError("no V9938 %s called %s" % ("picture" if show else "check", name))
+
+    def body(lane, job):
+        t = lane.ensure().live
+        snap = lambda *_: lane.snap()
+        if show:
+            v9938.show(t, lane.cdc(), name, snap)
+            job.picture(lane)
+            return True, None
+        out = v9938.run(t, lane.cdc(), only=[name], after=snap)
+        if out.get("skipped"):
+            print("skipped: this build has no V9938 base")
+        for f in out["failures"]:
+            print("FAIL %s" % f)
+        for n in out["notes"]:
+            print(n)
+        job.picture(lane)
+        return out["ok"], {"failures": len(out["failures"]), "skipped": bool(out.get("skipped"))}
+    return ("Show " if show else "V9938 ") + name, body, {"bus": True, "capture": True}
+
+
 def probe_op(op):
     if op not in ("arm", "off", "cycle"):
         raise ValueError("no probe operation called %s" % op)
@@ -751,6 +775,8 @@ def build(lane, spec, bench):
         title, body, needs = test_stage(name, lane)
     elif kind == "bus":
         title, body, needs = test_bus(name)
+    elif kind in ("v9938", "v9938-show"):
+        title, body, needs = test_v9938(name, kind == "v9938-show")
     elif kind == "probe":
         title, body, needs = probe_op(name)
     elif kind == "suite":
@@ -949,6 +975,8 @@ def catalog():
                         "fixture": s in FIXTURE} for s in STAGES],
             "bus": [{"name": n, "doc": (hostbus.GROUPS[n].__doc__ or "").strip().split("\n")[0]}
                     for n in hostbus.ORDER],
+            "v9938": [{"name": n, "doc": d} for n, d, _ in v9938.GROUPS],
+            "v9938shows": list(v9938.SHOWS),
             "controls": controls(), "tiers": TIERS}
 
 

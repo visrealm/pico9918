@@ -39,6 +39,15 @@ LIVE_WINDOWS = {0x5: ("live.pram", 0x7F), 0x6: ("live.registers", 0x3F),
                 0xB: ("live.status", 0x0F)}
 LIVE_FIELDS = tuple(name for name, _ in LIVE_WINDOWS.values())
 
+# The V9938 base, per pico9918_config.h and v9938_render.c: its M1-M5 mode bits, the modes
+# whose 256-byte line carries two pixels a byte, and G7, whose bytes are GRB332 colours
+# rather than palette indices. GRB332 to 12-bit RGB as rgb12FromGrb332 does it.
+V9938_BASE = 1
+V9938_G7 = 0x1C
+V9938_PAIRED = (0x09, 0x10, 0x14)
+GRB332_PALETTE = [bytes((((c >> 2 & 7) << 1 | (c >> 2 & 7) >> 2) * 17, ((c >> 5) << 1 | (c >> 5) >> 2) * 17,
+                         (c & 3) * 5 * 17)) for c in range(256)]
+
 
 class VdpAccess:
     """Everything a scene does to a VDP, in terms of two operations: read a range of
@@ -134,20 +143,29 @@ class VdpAccess:
         pram = self.read(self.at(VRAM_PRAM), 64 * 2)   # 0xFRGB, big-endian
         pal = rgb_palette(struct.unpack_from(">H", pram, i * 2)[0] for i in range(64))
         regs = self.regs()
-        packed = width == PIXELS_X and regs[0] & 0x04
+        if "vdpBase" in self.off and self.read(self.inst + self.off["vdpBase"], 1)[0] == V9938_BASE:
+            mode = ((regs[0] & 0x0E) << 1) | ((regs[1] & 0x08) >> 2) | ((regs[1] & 0x10) >> 4)
+            packed = width == PIXELS_X and mode in V9938_PAIRED
+            vscale = 2
+            bg = regs[7] if mode == V9938_G7 else regs[7] & 0x0F
+            if mode == V9938_G7:
+                pal = GRB332_PALETTE
+        else:
+            packed = width == PIXELS_X and regs[0] & 0x04
+            vscale = 1 if regs[0] & 0x08 else 2
+            bg = (regs[7] & 0x0F) | (0 if packed else (regs[24] & 0x03) << 4)
         if packed:
             pixels, width = unpack_nibbles(pixels, rows, width)
         pixels, height = pixels[:rows * width], rows
         if self.border:
-            pixels, width, height = self._bordered(pixels, width, rows, regs, packed)
+            pixels, width, height = self._bordered(pixels, width, rows, bg, vscale)
         return png_bytes(width, height, pixels, pal), rows
 
-    def _bordered(self, pixels, width, rows, regs, packed):
+    def _bordered(self, pixels, width, rows, bg, vscale):
         """The capture inside the 640x480 VGA frame, at the capture's own scale."""
-        hscale, vscale = 512 // width, 1 if regs[0] & 0x08 else 2
+        hscale = 512 // width
         full_w, full_h = 640 // hscale, max(rows, 480 // vscale)
         left, top = 64 // hscale, (full_h - rows) // 2
-        bg = (regs[7] & 0x0F) | (0 if packed else (regs[24] & 0x03) << 4)
         out = bytearray([bg]) * (full_w * full_h)
         for y in range(rows):
             at = (top + y) * full_w + left

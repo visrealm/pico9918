@@ -215,6 +215,8 @@ const STAGE_INFO = {
   "dma": "The GPU DMA engine",
   "tms9900": "TMS9900 instructions run inside the firmware",
   "gpu": "Every GPU program against its picture",
+  "v9938": "The V9938 base through the probe: modes, pictures, sprites, commands and the LINE wireframe",
+  "gdemo": "The TIM/AVPC V9938 graphics demo replayed against a command model",
 };
 const DEVICE = [
   {name: "intpin", label: "/INT pin", d: "Arms the scanline source and reads the physical pin", needs: "swd"},
@@ -457,6 +459,8 @@ function resultText(j) {
   if (j.spec && j.spec.type === "gpu" && r.us) return `${(r.us / 1000).toFixed(1)} ms, ${r.frames} frames`;
   if (j.spec && j.spec.type === "scene") return r.state || "";
   if (r.problems) return r.problems.length ? r.problems.length + " problem" + (r.problems.length > 1 ? "s" : "") : "pass";
+  if (j.spec && j.spec.type === "v9938")
+    return r.skipped ? "skipped" : r.failures ? r.failures + " failure" + (r.failures > 1 ? "s" : "") : "pass";
   return j.status + " " + took(j);
 }
 
@@ -517,7 +521,16 @@ function tabDevice() {
      <span class="res" data-mark="bus:${esc(b.name)}"></span>
      <button data-run='${esc(JSON.stringify({type: "bus", name: b.name}))}'>Run</button></div>`).join("")}</div>`
     : `<p class="note" style="margin-top:14px">Host-bus tests need the PICO9918 host-bus probe.</p>`;
-  return `<div class="rows">${dev}</div>${bus}`;
+  const v9938 = l.hostbus ? `<h2 style="margin-top:18px">V9938, one check at a time</h2>
+    <p class="note">Needs a live-test build with the V9938 base. Each selects that base, runs, captures, and puts the TMS9918A base back.</p>
+    <div class="rows">${S.catalog.v9938.map(g =>
+    `<div class="row"><div class="what"><div class="n">${esc(g.name)}</div><div class="d">${esc(g.doc)}</div></div>
+     <span class="res" data-mark="v9938:${esc(g.name)}"></span>
+     <button data-run='${esc(JSON.stringify({type: "v9938", name: g.name}))}'>Run</button></div>`).join("")}</div>
+    <h2 style="margin-top:18px">V9938, show on the board</h2>
+    <div class="btns">${S.catalog.v9938shows.map(n =>
+    `<button data-run='${esc(JSON.stringify({type: "v9938-show", name: n}))}'>${esc(n)}</button>`).join("")}</div>` : "";
+  return `<div class="rows">${dev}</div>${bus}${v9938}`;
 }
 function updateTabMarks() {
   const l = lane(); if (!l) return;

@@ -9,6 +9,8 @@ Expected values come from the V9938 data book and openMSX, never from this firmw
 """
 
 import contextlib
+import math
+import os
 import struct
 import time
 
@@ -37,11 +39,15 @@ def pattern(a):
     return (a * 7 + (a >> 8) * 13 + (a >> 16) * 3) & 0xFF
 
 
+def to_planar(logical):
+    phys = bytearray(0x20000)
+    for a, b in enumerate(logical):
+        phys[planar(a)] = b
+    return bytes(phys)
+
+
 LOGICAL = bytes(pattern(a) for a in range(0x20000))
-PLANAR = bytearray(0x20000)
-for _a in range(0x20000):
-    PLANAR[planar(_a)] = LOGICAL[_a]
-PLANAR = bytes(PLANAR)
+PLANAR = to_planar(LOGICAL)
 
 
 def bitmap_row(mode, vy, r2, r7, tp):
@@ -147,6 +153,57 @@ def bitmaps(t, reg, check):
               "rows %d bad %s" % (rows, bad[:4]))
 
 
+PICTURES = ("lorikeet", "swirl", "mclaren")
+INTERLACED = ("rainbow_lorikeet_int",)
+
+
+def picture(name):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", name + "_sc8.bin"), "rb") as f:
+        return f.read()
+
+
+def fields(image):
+    """An interlaced picture as G7 pages: even rows on page 0, odd rows on page 1."""
+    logical = bytearray(0x20000)
+    for r in range(len(image) // 256):
+        a = ((r & 1) << 16) | ((r >> 1) << 8)
+        logical[a:a + 256] = image[r * 256:(r + 1) * 256]
+    return logical
+
+
+def pictures(t, reg, check):
+    """256x192 GRB332 pictures in G7, each at 192 lines and scrolled at 212."""
+    for name in PICTURES:
+        image = picture(name)
+        t.write(t.vdp, to_planar(image))
+        for r9, r23 in ((0x00, 0), (0x80, 40)):
+            reg(1, 0x00)
+            for i, v in ((0, 0x0E), (2, 0x1F), (7, 0x00), (8, 0x02), (9, r9), (23, r23)):
+                reg(i, v)
+            reg(1, 0x40)
+            t.wait_frames(4)
+            rows, data = t.capture()
+            want = 212 if r9 & 0x80 else 192
+            bad = [y for y in range(min(rows, want)) if data[y * t.width:(y + 1) * t.width]
+                   != image[((y + r23) & 0xFF) * 256:][:256].ljust(256, b"\x00")]
+            check("G7 %s R9=%02X R23=%d" % (name, r9, r23), rows == want and not bad and not t.dropped,
+                  "rows %d bad %s" % (rows, bad[:4]))
+    for name in INTERLACED:
+        image = picture(name)
+        t.write(t.vdp, to_planar(fields(image)))
+        reg(1, 0x00)
+        for i, v in ((0, 0x0E), (2, 0x3F), (7, 0x00), (8, 0x02), (9, 0x0C), (23, 0)):
+            reg(i, v)
+        reg(1, 0x40)
+        t.wait_frames(4)
+        rows, data = t.capture()
+        want = len(image) // 256
+        bad = [r for r in range(min(rows, want)) if data[r * t.width:(r + 1) * t.width] != image[r * 256:(r + 1) * 256]]
+        check("G7 %s interlaced with EO" % name, rows == want and not bad and not t.dropped,
+              "rows %d bad %s" % (rows, bad[:4]))
+    reg(9, 0)
+
+
 def interlace(t, reg, check):
     """IL with EO: both fields at once on a progressive output, the even field on page 0."""
     t.write(t.vdp, PLANAR)
@@ -247,12 +304,7 @@ def sprites(t, p, reg, check):
             logical[attr - 0x200 + 16 * n:attr - 0x200 + 16 * n + 16] = bytes(col)
             logical[((r6 & 0x3F) << 11) + 8 * n:((r6 & 0x3F) << 11) + 8 * n + 8] = bytes(rows)
         logical[attr + 4 * len(SPRITES)] = 216
-        if plan:
-            phys = bytearray(0x20000)
-            for a in range(0x20000):
-                phys[planar(a)] = logical[a]
-            logical = phys
-        t.write(t.vdp, bytes(logical))
+        t.write(t.vdp, to_planar(logical) if plan else bytes(logical))
         reg(1, 0)
         for r, v in ((0, r0), (2, 0x3F), (5, r5), (11, r11), (6, r6), (7, 0), (8, 0x20), (9, 0x80), (23, 0), (15, 0)):
             reg(r, v)
@@ -348,6 +400,115 @@ def line_flag(p, reg, check):
           "%.2f / %.2f" % (seen[0x00], seen[0x10]))
 
 
+MODEL = "f16.obj"
+MODEL_COLOURS = {"MainBody_Cone": 0xB6, "Cockpit_Mesh": 0xE3}
+MODEL_VIEW = (150, 35)
+MAJ, DIX, DIY = 0x01, 0x04, 0x08
+
+
+def model_lines():
+    """The model's edges in G7 screen space as (x0, y0, x1, y1, colour), for the objects MODEL_COLOURS names."""
+    verts, objects = [], []
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", MODEL)) as f:
+        for line in f:
+            w = line.split()
+            if w and w[0] == "o":
+                objects.append((w[1], {}))
+            elif w and w[0] == "v":
+                verts.append(tuple(map(float, w[1:4])))
+            elif w and w[0] == "f":
+                face = [int(v.split("/")[0]) - 1 for v in w[1:]]
+                objects[-1][1].update(((min(a, b), max(a, b)), None) for a, b in zip(face, face[1:] + face[:1]))
+    objects = [(name, edges) for name, edges in objects if name in MODEL_COLOURS]
+
+    yaw, pitch = (math.radians(a) for a in MODEL_VIEW)
+    turned = {}
+    for i in {i for _, edges in objects for e in edges for i in e}:
+        x, y, z = verts[i]
+        x, z = x * math.cos(yaw) + z * math.sin(yaw), z * math.cos(yaw) - x * math.sin(yaw)
+        turned[i] = (x, y * math.cos(pitch) - z * math.sin(pitch))
+    xs, ys = [v[0] for v in turned.values()], [v[1] for v in turned.values()]
+    scale = min(240 / (max(xs) - min(xs)), 196 / (max(ys) - min(ys)))
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    screen = {i: (int(128.5 + (x - cx) * scale), int(106.5 - (y - cy) * scale)) for i, (x, y) in turned.items()}
+
+    lines = []
+    for name, edges in objects:
+        segments = dict.fromkeys(tuple(sorted((screen[a], screen[b]))) for a, b in edges)
+        lines += [a + b + (MODEL_COLOURS[name],) for a, b in segments if a != b]
+    return lines
+
+
+def line_args(x0, y0, x1, y1):
+    """LINE's DX, DY, NX (long side), NY (short side) and ARG for a line from (x0, y0) to (x1, y1)."""
+    dx, dy = x1 - x0, y1 - y0
+    arg = (DIX if dx < 0 else 0) | (DIY if dy < 0 else 0) | (MAJ if abs(dy) > abs(dx) else 0)
+    return x0, y0, max(abs(dx), abs(dy)), min(abs(dx), abs(dy)), arg
+
+
+def line_dots(x, y, nx, ny, arg):
+    """The dots LINE sets, after openMSX's VDPCmdEngine::executeLine for an on-screen line."""
+    tx, ty = (-1 if arg & DIX else 1), (-1 if arg & DIY else 1)
+    asx, anx = ((nx - 1) & 0xFFFFFFFF) >> 1, 0
+    while True:
+        yield x, y
+        if arg & MAJ:
+            y += ty
+            if asx < ny:
+                asx += nx
+                x += tx
+            asx = (asx - ny) & 1023
+            if anx == nx:
+                return
+        else:
+            x += tx
+            if anx == nx:
+                return
+            if asx < ny:
+                asx += nx
+                y += ty
+            asx = (asx - ny) & 1023
+        anx += 1
+
+
+def wireframe(t, p, reg, draw_only=False):
+    """The model drawn edge by edge with LINE on G7 page 0; returns the expected screen."""
+    reg(1, 0)
+    for r, v in ((0, 0x0E), (2, 0x1F), (7, 0), (8, 0x0A), (9, 0x80), (23, 0)):
+        reg(r, v)
+    t.write(t.vdp, bytes(0x20000))
+    reg(1, 0x40)
+    expect = bytearray(256 * 212)
+    reg(15, 2)
+    for x0, y0, x1, y1, colour in model_lines():
+        x, y, nx, ny, arg = line_args(x0, y0, x1, y1)
+        reg(17, 36)
+        p.write_port(3, bytes((x, 0, y, 0, nx, 0, ny, 0, colour, arg, 0x70)))
+        if not draw_only:
+            for dx, dy in line_dots(x, y, nx, ny, arg):
+                expect[dy * 256 + dx] = colour
+        deadline = time.time() + 2
+        while p.read_port(1, 1)[0] & 0x01:
+            if time.time() > deadline:
+                reg(15, 0)
+                return None
+    reg(15, 0)
+    return expect
+
+
+def wireframe_check(t, p, reg, check):
+    start = time.time()
+    expect = wireframe(t, p, reg)
+    if expect is None:
+        check("LINE wireframe of %s" % MODEL, False, "CE stuck")
+        return
+    t.wait_frames(2)
+    rows, data = t.capture()
+    bad = [y for y in range(212) if data[y * t.width:y * t.width + 256] != expect[y * 256:(y + 1) * 256]]
+    check("LINE wireframe of %s" % MODEL, rows == 212 and not bad,
+          "rows %d, %d differ from %s, %.1fs" % (rows, len(bad), bad[:4], time.time() - start))
+
+
 def select(t, base):
     t.lock()
     t.conf(CONF_VDP_BASE, base)
@@ -369,7 +530,44 @@ def selected(t):
         t.conf(CONF_MDE1_MODE, mde1)
 
 
-def run(t, cdc=None):
+def unlock(t, reg, check):
+    reg(1, 0)
+    for i in (0, 2, 9, 23):
+        reg(i, 0)
+    reg(57, 0x1C)
+    reg(57, 0x1C)
+    check("F18A unlock under the V9938 base", t.read(t.inst + t.off["isUnlocked"], 1)[0] == 1)
+    t.conf(CONF_VDP_BASE, 0)
+    t.write(t.inst + t.off["configDirty"], b"\x01")
+    time.sleep(0.2)
+    check("an unlocked base change waits for the next boot", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
+    reg(57, 0x00)
+
+
+GROUPS = (
+    ("bus", "VRAM and registers through the ports, with R#14 and the indirect port",
+     lambda t, p, reg, check: bus(t, p, reg, check)),
+    ("bitmaps", "G4 to G7 rows against VRAM, with page select and vertical scroll",
+     lambda t, p, reg, check: bitmaps(t, reg, check)),
+    ("pictures", "SCREEN 8 pictures in G7: progressive, scrolled at 212 lines, and interlaced",
+     lambda t, p, reg, check: pictures(t, reg, check)),
+    ("interlace", "IL with EO: both fields at once, the even field on page 0",
+     lambda t, p, reg, check: interlace(t, reg, check)),
+    ("text2", "TEXT2 at 80 columns, with blinking", lambda t, p, reg, check: text2(t, reg, check)),
+    ("sprites", "Sprite mode 2 in G4 and G7", lambda t, p, reg, check: sprites(t, p, reg, check)),
+    ("commands", "HMMV, HMMM, LINE, PSET, POINT and HMMC", lambda t, p, reg, check: commands(t, p, reg, check)),
+    ("wireframe", "The %s model drawn with LINE, against the openMSX LINE model" % MODEL,
+     lambda t, p, reg, check: wireframe_check(t, p, reg, check)),
+    ("line-flag", "FH live with IE1 off, latched with IE1 on", lambda t, p, reg, check: line_flag(p, reg, check)),
+    ("unlock", "The F18A unlock under the V9938 base, and a base change made while unlocked",
+     lambda t, p, reg, check: unlock(t, reg, check)),
+)
+SHOWS = PICTURES + INTERLACED + ("wireframe",)
+
+
+def run(t, cdc=None, only=None, after=None):
+    """Every group, or the ones in `only`. `after(name)` runs after each, with the V9938 base
+    still selected, so a caller can capture what the group left on screen."""
     if "v9938" not in t.off:
         return {"ok": True, "skipped": True, "failures": [], "notes": []}
 
@@ -379,24 +577,91 @@ def run(t, cdc=None):
         check("config selects the V9938 base", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
         with probe_module.opened(probe_module.spec(cdc)) as p:
             reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
-            bus(t, p, reg, check)
-            bitmaps(t, reg, check)
-            interlace(t, reg, check)
-            text2(t, reg, check)
-            sprites(t, p, reg, check)
-            commands(t, p, reg, check)
-            line_flag(p, reg, check)
-            reg(1, 0)
-            for i in (0, 2, 9, 23):
-                reg(i, 0)
-            reg(57, 0x1C)
-            reg(57, 0x1C)
-            check("F18A unlock under the V9938 base", t.read(t.inst + t.off["isUnlocked"], 1)[0] == 1)
-            t.conf(CONF_VDP_BASE, 0)
-            t.write(t.inst + t.off["configDirty"], b"\x01")
-            time.sleep(0.2)
-            check("an unlocked base change waits for the next boot", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
-            reg(57, 0x00)
+            for name, _, group in GROUPS:
+                if only is None or name in only:
+                    group(t, p, reg, check)
+                    if after:
+                        after(name)
 
     notes = ["port 2/3 reads alias ports 0/1: the read PIO does not sample MODE1"]
     return {"ok": not check.failures, "failures": check.failures, "notes": notes}
+
+
+def show(t, cdc, name, after):
+    """A picture, or the wireframe, on screen in the V9938 base for `after()` to capture."""
+    if "v9938" not in t.off:
+        raise SystemExit("not a V9938 build")
+    if name not in SHOWS:
+        raise ValueError("nothing to show called %s" % name)
+    with selected(t):
+        with probe_module.opened(probe_module.spec(cdc)) as p:
+            reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
+            if name == "wireframe":
+                wireframe(t, p, reg, draw_only=True)
+            else:
+                il = name in INTERLACED
+                reg(1, 0x00)
+                for r, v in ((0, 0x0E), (7, 0x00), (8, 0x0A), (23, 0), (9, 0x0C if il else 0x00),
+                             (2, 0x3F if il else 0x1F)):
+                    reg(r, v)
+                t.write(t.vdp, to_planar(fields(picture(name)) if il else picture(name)))
+                reg(1, 0x40)
+            t.wait_frames(2)
+            after()
+
+
+def gallery(t, reg, interval):
+    """The pictures in turn, each loaded into the hidden G7 page before it is shown. An interlaced
+    picture fills both pages, so the screen blanks while it, or the one after it, loads."""
+    shows = [(name, False) for name in PICTURES] + [(name, True) for name in INTERLACED]
+    images = [picture(name) for name, _ in shows]
+    logical = bytearray(0x20000)
+    reg(1, 0x00)
+    for i, v in ((0, 0x0E), (7, 0x00), (8, 0x02), (23, 0)):
+        reg(i, v)
+    page, was_il, n = 1, False, 0
+    while True:
+        k = n % len(shows)
+        name, il = shows[k]
+        if il or was_il:
+            reg(1, 0x00)
+        if il:
+            logical = fields(images[k])
+        else:
+            page ^= 1
+            logical[page << 16:(page << 16) + len(images[k])] = images[k]
+        t.write(t.vdp, to_planar(logical))
+        reg(9, 0x0C if il else 0x00)
+        reg(2, 0x3F if il else 0x1F | (page << 5))
+        reg(1, 0x40)
+        print(name)
+        was_il = il
+        time.sleep(interval)
+        n += 1
+
+
+def main():
+    import argparse
+    from live9918 import board_args, open_board
+
+    ap = argparse.ArgumentParser(description="show the G7 pictures or the LINE wireframe on a V9938 build")
+    ap.add_argument("show", nargs="?", choices=("gallery", "wireframe"), default="gallery")
+    ap.add_argument("--interval", type=float, default=5.0, metavar="SECONDS")
+    board_args(ap)
+    args = ap.parse_args()
+    with open_board(args) as t:
+        t.conf(CONF_MDE1_MODE, MDE1_ACTIVE_HIGH)
+        select(t, 1)
+        with probe_module.opened(probe_module.spec(args.probe_cdc)) as p:
+            reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
+            if args.show == "wireframe":
+                wireframe(t, p, reg, draw_only=True)
+                return
+            try:
+                gallery(t, reg, args.interval)
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == "__main__":
+    main()
