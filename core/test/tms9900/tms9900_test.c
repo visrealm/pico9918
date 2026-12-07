@@ -123,6 +123,11 @@ static void run_asm(void)
    what both cores do, which is the flat one an assembly core has no choice about. */
 static bool f18aMemory = false;
 
+#if PICO9918_V9938_BASE
+/* The board's state slot behind GPU page >60, or NULL for a map with no slots moved */
+static uint8_t* statePage = NULL;
+#endif
+
 static void run_c(void)
 {
   Tms9900Cpu cpu;
@@ -141,6 +146,11 @@ static void run_c(void)
     pages[i].mask = f18aMemory ? mask[i] : 0xFFFF;
   }
   cpu.pages = pages;
+
+  static uintptr_t delta[0x10000 / TMS9900_PAGE_BYTES];
+  for (uint32_t i = 0; i < 0x10000 / TMS9900_PAGE_BYTES; ++i) delta[i] = (uintptr_t)mem;
+  if (statePage) delta[0x6000 / TMS9900_PAGE_BYTES] = (uintptr_t)statePage - 0x6000;
+  cpu.delta = delta;
 #endif
   run9900_c(&cpu);
   indepPass = 1;
@@ -953,6 +963,26 @@ static void test_decode_flat(void)
   CHECK_MEM16(">D000 [C]",   0xD000, 0x0304); CHECK_REG(">C010 [C]",   5, 0x7788);
 }
 
+#if PICO9918_V9938_BASE
+static void test_fetch_flat(void)
+{
+  printf("\n=== V9938 base: fetch is flat, data is paged (C core) ===\n");
+  static uint8_t slot[TMS9900_PAGE_BYTES];
+  uint8_t p[MAX_PROG]; uint16_t n;
+
+  printf("  code in a state page runs from VRAM, as the Thumb cores fetch it\n");
+  setup(NULL);
+  n=0; b_abs(p,&n,0x6040); load_prog(p,n);
+  n=0; li(p,&n,2,0x1234); mov_ar(p,&n,0x6050,3); emit(p,&n,IDLE); memcpy(mem + 0x6040, p, n);
+  memset(slot, 0, sizeof(slot));
+  for (int i = 0x40; i < 0x50; i += 2) { slot[i] = IDLE >> 8; slot[i + 1] = IDLE & 0xFF; }
+  slot[0x50] = 0xAB; slot[0x51] = 0xCD;
+  statePage = slot; run_c(); statePage = NULL;
+  CHECK_REG("fetch >6040 from VRAM", 2, 0x1234);
+  CHECK_REG("read >6050 from the slot", 3, 0xABCD);
+}
+#endif
+
 static void test_decode(void)
 {
   printf("\n=== F18A address decode (C core) ===\n");
@@ -1065,6 +1095,9 @@ int main(void)
   test_pix();
   test_blwp();
   test_decode_flat();
+#if PICO9918_V9938_BASE
+  test_fetch_flat();
+#endif
   test_decode();
   test_stress();
 

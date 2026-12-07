@@ -281,6 +281,10 @@ static inline uint16_t fetchw(Tms9900Cpu* cpu)
 {
   uint16_t a = (uint16_t)cpu->pc;
   cpu->pc    = (a + 2) & 0xFFFF;
+#if PICO9918_V9938_BASE
+  /* TRAP: flat, not rd16 - the Thumb cores fetch from VRAM past the state pages, and this matches them */
+  if (!F18A_ACTIVE) return (uint16_t)((cpu->mem[a] << 8) | cpu->mem[(uint16_t)(a + 1)]);
+#endif
   return rd16(cpu, a);
 }
 
