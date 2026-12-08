@@ -36,12 +36,6 @@ firmware image carries both.
   F18A features whenever it finds them shows its standard mode. The configurator still reaches the
   board by writing `0x99` to R57 before the unlock; configurators older than v2.0.0 cannot.
 
-### Changed
-
-* The configurator's Output menu is now Video, and CRT scanlines and Scanline sprites moved into it.
-* Saving a change to the output driver, VGA mode or SCART mode now says a reboot is required, as a
-  clock change already did.
-
 ### Known limitations
 
 * Ports 2 and 3 (palette and indirect register writes) need a host that drives MODE1. The
@@ -54,11 +48,9 @@ firmware image carries both.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
 
-## v1.3.0 - in beta
+## v1.3.0 - 2026-12-05
 
-Beta 1 is on [Releases](https://github.com/visrealm/pico9918/releases/tag/v1.3.0-beta1) as a
-pre-release, dated 2026-11-21; the final release is not out yet. The largest F18A release since F18A
-support arrived. Every display mode now runs through one shared tile pipeline instead of carrying
+The largest F18A release since F18A support arrived. Every display mode now runs through one shared tile pipeline instead of carrying
 its own special case, so features that existed in only some modes exist in all of them, and the
 shared path is faster than the per-mode code it replaced.
 
@@ -99,6 +91,9 @@ shared path is faster than the per-mode code it replaced.
 * The host bus interface sustains faster back-to-back reads: a scanline with nothing new to display
   no longer holds the bus off.
 * The configurator ROM is sized to the firmware it carries rather than fixed at 256 KB.
+* The configurator's Output menu is now Video, and CRT scanlines and Scanline sprites moved into it.
+* Saving a change to the output driver, VGA mode or SCART mode now says a reboot is required, as a
+  clock change already did.
 
 ### Fixed
 
@@ -132,6 +127,14 @@ shared path is faster than the per-mode code it replaced.
 * The elapsed-time counter in status registers 6-11 counts only while R15 bit 4 is set, holds its
   count while stopped, and changes the status registers only on a snapshot. Stopping it used to
   take a snapshot, and restarting it lost the count.
+
+## v1.2.2 - 2026-11-22
+
+A single fix to 80-column mode.
+
+### Fixed
+
+* 80-column mode doubled the right pixel of a pair into the left where the left pixel was colour 0.
 
 ## v1.2.1 - 2026-11-14
 
