@@ -306,7 +306,7 @@ static const VgaModeScart __cold_in_flash("vgamodes") vgaModeScart[SCART_MODE_CO
 // clang-format on
 
 /** \brief populate VgaParams for a known vga mode */
-VgaParams vgaGetParams(VgaMode mode)
+VgaParams __in_flash_func(vgaGetParams)(VgaMode mode)
 {
   VgaParams params = {0};
 
