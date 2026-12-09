@@ -2,18 +2,16 @@ name: Pages
 
 # Publishes main's docs/ as before, plus one configurator per minor version at
 # /config/vX.Y/: the releases/vX.Y branch while it exists, else that minor's
-# newest tag. A push to a release branch runs that branch's workflows, not
-# this one, so the schedule picks those up; run it by hand to publish sooner.
+# newest tag. Every branch carries this file; a release branch's copy only
+# dispatches main's, so the site is always built by main's workflow.
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'releases/**' ]
     paths:
       - 'docs/**'
       - '.github/workflows/pages.yml'
   delete:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -22,11 +20,22 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  dispatch:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
