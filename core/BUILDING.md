@@ -90,7 +90,7 @@ the emulator target.
 | `PICO9918_TEXT80_8BPP` | `ON` | renders 80-column text at eight bits a pixel, which is what ECM, palette select and the bitmap layer need there. It doubles the widest line to 512 bytes |
 | `PICO9918_RUNTIME_CHIP` | `ON` | adds a per-instance TMS9918 / TMS9918A / F18A / PICO9918 / PRO selector. PRO also needs the wide 80-column line |
 | `PICO9918_NO_SPLASH` | `OFF` | drops the splash overlay and its image asset |
-| `PICO9918_SPLASH_IMAGE` | `res/splash.png` | chooses the PNG generated into the splash asset, relative to `src/overlay/` |
+| `PICO9918_SPLASH_IMAGE` | `res/splash.png` | chooses the splash artwork, relative to `src/overlay/`. The build stamps the library version after it in the digits of `res/splash_font.png` |
 | `PICO9918_DEBUG_API` | `ON` | builds `pico9918_debug.h`: the memory map, span read and write, register store and GPU controls a debugger wants |
 | `PICO9918_LAYER_MASK` | `ON` | render-time layer suppression for a debugger's Layers menu; also enables `PICO9918_DEBUG_API`. Adds an instance field, so it is stamped separately and a board turns it off |
 | `PICO9918_STEP_CALLBACK` | `ON` | `pico9918_debug_set_step_callback()`: a GPU breakpoint callback armed on the instance, for a host that leaves the pacing to the library; also enables `PICO9918_DEBUG_API`. Adds instance fields, stamped separately, off for a board |

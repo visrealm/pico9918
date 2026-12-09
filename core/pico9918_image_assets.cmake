@@ -17,12 +17,14 @@
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 set(PICO9918_IMG_CONV ${CMAKE_CURRENT_LIST_DIR}/tools/img2carray.py)
+set(PICO9918_SPLASH_STAMP ${CMAKE_CURRENT_LIST_DIR}/tools/splashstamp.py)
+set(PICO9918_SPLASH_FONT ${CMAKE_CURRENT_LIST_DIR}/src/overlay/res/splash_font.png)
 
 # pico9918_generate_image_source_ram(TARGET DST SRC [SYMBOL])
 #
 #   TARGET  target that compiles the generated .c
 #   DST     output base name (DST.c / DST.h in the binary dir)
-#   SRC     PNG path, relative to the calling CMakeLists' source dir
+#   SRC     PNG path, absolute or relative to the calling CMakeLists' source dir
 #   SYMBOL  optional array base name, overriding the one derived from the file
 #           name - so a board-conditional asset (splash_pro.png) still produces
 #           the canonical symbols and the consuming TU needs no #ifdef aliases
@@ -36,7 +38,7 @@ set(PICO9918_IMG_CONV ${CMAKE_CURRENT_LIST_DIR}/tools/img2carray.py)
 # the path removes the ambiguity structurally rather than relying on directory
 # hygiene.
 function(pico9918_generate_image_source_ram TARGET DST SRC)
-  set(fullSrc ${CMAKE_CURRENT_SOURCE_DIR}/${SRC})
+  get_filename_component(fullSrc ${SRC} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
   set(symbolArg)
   if(ARGC GREATER 3)
@@ -53,4 +55,23 @@ function(pico9918_generate_image_source_ram TARGET DST SRC)
   )
   target_include_directories(${TARGET} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_sources(${TARGET} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/overlay/${DST}.c)
+endfunction()
+
+# pico9918_generate_splash_source_ram(TARGET DST SRC SYMBOL VERSION)
+#
+#   As above, from the splash artwork SRC stamped with "v" VERSION in the digits
+#   of res/splash_font.png - so the splash reads whatever version is building.
+function(pico9918_generate_splash_source_ram TARGET DST SRC SYMBOL VERSION)
+  set(stamped ${CMAKE_CURRENT_BINARY_DIR}/overlay/${DST}.png)
+
+  add_custom_command(
+      OUTPUT ${stamped}
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/overlay
+      COMMAND ${Python3_EXECUTABLE} ${PICO9918_SPLASH_STAMP} ${CMAKE_CURRENT_SOURCE_DIR}/${SRC}
+              ${PICO9918_SPLASH_FONT} v${VERSION} ${stamped}
+      DEPENDS ${PICO9918_SPLASH_STAMP} ${PICO9918_IMG_CONV} ${PICO9918_SPLASH_FONT}
+              ${CMAKE_CURRENT_SOURCE_DIR}/${SRC}
+      COMMENT "Stamping ${SRC} with v${VERSION}"
+  )
+  pico9918_generate_image_source_ram(${TARGET} ${DST} ${stamped} ${SYMBOL})
 endfunction()

@@ -72,9 +72,9 @@ if (PICO9918_STEP_CALLBACK)
   set(PICO9918_DEBUG_API ON)
 endif()
 
-# The splash PNG, relative to src/overlay/. The host selects the board-
-# appropriate image; the generator emits the canonical `splash*` symbols either
-# way, so no consuming TU needs a per-board #ifdef.
+# The splash artwork, relative to src/overlay/, which the build stamps with the
+# version. The host selects the board-appropriate image; the generator emits the
+# canonical `splash*` symbols either way, so no consuming TU needs a per-board #ifdef.
 if(NOT DEFINED PICO9918_SPLASH_IMAGE)
   set(PICO9918_SPLASH_IMAGE res/splash.png)
 endif()
