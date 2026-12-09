@@ -138,7 +138,7 @@ void pico9918_splash_render(uint16_t y, uint32_t frameCount, uint32_t vBorder, u
 
 #if PICO9918_BUILD_SW_PRERELEASE
       const int badgeX   = leftBorderPx + artWidth + 6;
-      const int badgeTop = splashHeight - PICO9918_DIAG_CHAR_HEIGHT - 2;
+      const int badgeTop = splashHeight - PICO9918_DIAG_CHAR_HEIGHT - 1;
       if (y >= badgeTop)
       {
         const int badgeEnd = badgeX + (int)(sizeof(PICO9918_BUILD_PRERELEASE_STRING) - 1) * PICO9918_DIAG_CHAR_WIDTH + 4;
