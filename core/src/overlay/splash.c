@@ -142,12 +142,16 @@ void pico9918_splash_render(uint16_t y, uint32_t frameCount, uint32_t vBorder, u
       if (y >= badgeTop)
       {
         const int badgeEnd = badgeX + (int)(sizeof(PICO9918_BUILD_PRERELEASE_STRING) - 1) * PICO9918_DIAG_CHAR_WIDTH + 4;
-        pico9918_diag_render_text(y, PICO9918_BUILD_PRERELEASE_STRING, badgeX + 2, badgeTop + 1, pal[2], pixels);
+        const PICO9918_PIXEL_T fill = PICO9918_PIXEL_FROM_RGB12(0x600f);
 
-        /* the text renderer darkens every unlit cell pixel, so the fill goes on after it */
+        /* TRAP: fill before and after - the backdrop can be pal[2], and the text darkens unlit cells */
+        PICO9918_INK_T* const fillWords = (PICO9918_INK_T*)(pixels + badgeX);
+        PICO9918_NO_UNROLL
+        for (int i = 0; i < (badgeEnd - badgeX) / PICO9918_INK_PIXELS; ++i) fillWords[i] = PICO9918_INK_FILL(fill);
+        pico9918_diag_render_text(y, PICO9918_BUILD_PRERELEASE_STRING, badgeX + 2, badgeTop + 1, pal[2], pixels);
         for (int x = badgeX; x < badgeEnd; ++x)
         {
-          if (pixels[x] != pal[2]) pixels[x] = PICO9918_PIXEL_FROM_RGB12(0x600f);
+          if (pixels[x] != pal[2]) pixels[x] = fill;
         }
       }
 #endif
