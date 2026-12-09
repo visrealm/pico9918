@@ -180,9 +180,7 @@ uint8_t __time_critical_func(pico9918_v9938_sprites)(PICO9918_INST_ARG uint32_t 
 
     /* the CC sprites behind this one, a mask per colour bit they OR in */
     uint32_t m0 = 0, m1 = 0, m2 = 0, m3 = 0;
-#if defined(__GNUC__)
-#pragma GCC unroll 1
-#endif
+    PICO9918_NO_UNROLL
     for (int j = i + 1; j < count && (attr[j] & V9938_SPR_CC); ++j)
     {
       const int32_t d = xs[j] - x;

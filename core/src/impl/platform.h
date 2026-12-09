@@ -94,6 +94,12 @@
 #define PICO9918_ALIGN(n)               __attribute__((aligned(n)))
 #endif
 
+#if defined(__GNUC__)
+#define PICO9918_NO_UNROLL _Pragma("GCC unroll 1")
+#else
+#define PICO9918_NO_UNROLL
+#endif
+
 /*
  * A compile-time assertion a public header can carry. _Static_assert is C11, and MSVC
  * does not provide it in C++ mode, so a header a C++ host includes cannot use the

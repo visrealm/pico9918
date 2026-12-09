@@ -131,9 +131,7 @@ PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ONLY_ARG)
     {
       const uint32_t highPixel      = tmpPal[high];
       PICO9918_PALETTE_LUT_T* dest    = pico9918_palette_lut + (high << 4);
-#if defined(__GNUC__)
-#pragma GCC unroll 1
-#endif
+      PICO9918_NO_UNROLL
       for (int low = 0; low < 16; low += 2)
       {
         const pico9918_aliasing_u32_t* pairSource =
