@@ -425,7 +425,7 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
         tms9918->config[PICO9918_CONF_DIAG]             = true;
         tms9918->config[PICO9918_CONF_DIAG_REGISTERS]   = true;
         tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE] = true;
-        tms9918->config[PICO9918_CONF_DIAG_PALETTE]     = true;
+        tms9918->config[PICO9918_CONF_DIAG_PALETTE]     = false;
         tms9918->config[PICO9918_CONF_DIAG_ADDRESS]     = true;
       }
     }
