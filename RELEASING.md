@@ -24,6 +24,27 @@ back when it is done. Unfinished work can wait on the private mirror (`pico9918_
 worth keeping that will not be merged becomes an `archive/<name>` tag on the private mirror, not a
 branch.
 
+Rulesets on this repository and on pico9918-core hold this in place:
+
+| Ref | Rule |
+|---|---|
+| `main` | Changes only by pull request, merged with a merge commit; no force-push, no deletion |
+| `releases/**` | No deletion. Force-push is allowed, but a bad push is better undone with `git revert` |
+| `v*` tags | Cannot be deleted or moved |
+
+Squash and rebase merges are refused on `main` because they copy a line's commits instead of
+merging them, and the next forward merge then conflicts. To delete a finished line, or for a real
+emergency on `main`, set the ruleset to Disabled under Settings, Rules, and enable it again after.
+
+## Changes that go straight to main
+
+`main` is the oldest line. A change that is true of the released version and has to be live now -
+the README, the docs, the web site and its workflow - goes to `main` by pull request, and `main` is
+then merged into `releases/v1.3`, and that into `releases/v2.0`, straight away. Never the other way:
+merging a line into `main` early would ship its unreleased fixes and its pre-release version.
+
+Code fixes do not qualify, however small. They go on a line and ship in its next release.
+
 ## Fixing a bug
 
 1. Fix it on the **oldest maintained line that has the bug**. A bug in v1.3 that v2.0 also has is
@@ -99,8 +120,8 @@ git push https://github.com/visrealm/pico9918-core.git publish:releases/v1.3
 ```
 
 It writes a local `publish` branch and stops; the push is a separate, deliberate step. Tag the
-published commit with the firmware's version, pre-releases included, and for a final release also
-push it to the library's `main`.
+published commit with the firmware's version, pre-releases included, and for a final release open a
+pull request from the line into the library's `main` and merge it, as for the firmware.
 
 When a line is merged forward here, merge it forward in the library's repository too, so both keep
 the same history shape. The merge takes the newer line's tree as it stands: the library is a copy
