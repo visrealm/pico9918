@@ -375,9 +375,18 @@ badge here means the library is correct and portable, not that the firmware buil
 
 ## Where it is used
 
-The [PICO9918](https://github.com/visrealm/pico9918) is a drop-in replacement for the
-TMS9918A in a TI-99/4A, ColecoVision, MSX, NABU, CreatiVision or any other machine that
-used one. This library is its renderer.
+First and foremost, `pico9918-core` is the engine that powers the real
+[PICO9918](https://github.com/visrealm/pico9918): the drop-in TMS9918A replacement
+running in the TI-99/4A, ColecoVision, MSX, NABU, CreatiVision and more. It is tested on
+real hardware before every release.
+
+It is also built into these emulators:
+
+- [ADAMP](https://github.com/dvdh1961/ADAMP) - Coleco ADAM and ColecoVision emulator
+- [Classic99](https://github.com/tursilion/classic99) - TI-99/4A emulator for Windows
+- [JS99'er](https://js99er.net) ([source](https://github.com/Rasmus-M/js99er-angular)) -
+  TI-99/4A emulator in the browser
+- [NABU MAME](https://github.com/gtampdotcom/mame) - the MAME fork with NABU PC support
 
 [HBC-56](https://github.com/visrealm/hbc-56) uses `vrEmuTms9918`, the library this one
 grew out of, to render to an SDL texture.
