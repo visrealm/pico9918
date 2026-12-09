@@ -275,14 +275,6 @@ COUNTER = 0x2800
 # against an idle bus.
 EVENT_FLOOR_TICKS = 5
 
-# Each confirm is `nop [7]` plus a re-read, which is 9 of the target's own 252 MHz
-# cycles. Two of the three sit behind a 3-cycle polling loop, so where the edge
-# lands inside that loop adds 0-2 cycles and the threshold is a range; the read's
-# release path is entered by a `wait`, which has no phase, so it is a single number.
-CONFIRM_NS = 35.7
-CONFIRM_SPREAD_NS = 43.7
-RELEASE_NS = 39.7
-
 
 def measure(rows):
     """`strict` and `p50` from a pass-rate curve.
@@ -332,6 +324,24 @@ def events(p, steps):
     return p.command("EVENTS", 1, "".join(words))
 
 
+# A real TMS9918A drops an access closer than ~2 us to the last, which reads as a rejection.
+CYCLE_GAP_TICKS = 0
+SWEEP_DIVIDER = 1
+
+
+def spaced(ticks):
+    return max(ticks, CYCLE_GAP_TICKS)
+
+
+def pause(pins, ticks):
+    """`ticks` of `pins`, split into events the sequencer can hold."""
+    out = []
+    while ticks > 260:
+        out.append((pins, 255))
+        ticks -= 255
+    return out + [(pins, ticks)]
+
+
 # Pin words. Bit 8 is /CSR, 9 is /CSW, 10 is MODE, 11 is MODE1; MODE1 stays high
 # because that is what a TMS9918A socket presents, and MODE stays low so every
 # sequence below is a data-port access.
@@ -342,6 +352,37 @@ MODE_IDLE = IDLE | (1 << 10)
 MODE_CSW_LOW = CSW_LOW | (1 << 10)
 MODE_CSR_LOW = CSR_LOW | (1 << 10)
 DRIVEN = 0xFF << 12
+
+
+def control_pair(target, setup, low, release, gap):
+    """Both control-port bytes of an address write, as one sequence.
+
+    MODE goes high `setup` ticks before /CSW falls and low again `release` ticks
+    after, which may be inside the strobe, on its rise, or after it.
+    """
+    seq = [(IDLE, 32)]
+    for byte in (target & 0xff, target >> 8):
+        d = DRIVEN | byte
+        seq += [(IDLE | d, 32), (MODE_IDLE | d, setup)]
+        if release < low:
+            seq += [(MODE_CSW_LOW | d, release), (CSW_LOW | d, low - release)]
+        else:
+            seq.append((MODE_CSW_LOW | d, low))
+            if release > low:
+                seq.append((MODE_IDLE | d, release - low))
+        seq += pause(IDLE | d, gap)
+    return seq + [(IDLE, 260)]
+
+
+LANDED = bytes((0x77,))
+
+
+def control_write(p, seq, target=GLITCH):
+    """Run a control_pair sequence and read the data port: LANDED if it set `target`."""
+    p.vram_write(target, bytes((0x77, 0x88, 0x99, 0xaa)))
+    p.set_address(target + 1)
+    events(p, seq)
+    return p.read_port(PORT_DATA, 1)
 
 
 def glitch_write_start(p, failures, notes, trials=48, per_run=24):
@@ -362,16 +403,18 @@ def glitch_write_start(p, failures, notes, trials=48, per_run=24):
     left behind. Only worth it if the threshold ever drops under 25 ns again.
     """
     rows, data = [], 0xA5
+    # 500 ns between excursions at least. Packing them tighter than the write path's
+    # own sustained floor makes the target drop some of the ones it accepted, which
+    # reads exactly like a rejection and is not one.
+    gap = pause(IDLE | DRIVEN | data, spaced(100))
+    per_run //= len(gap)
     for ticks in range(EVENT_FLOOR_TICKS, 17):
         p.vram_write(GLITCH, bytes(trials + 16))
         p.set_address(GLITCH, write=True)
         for _ in range(trials // per_run):
             seq = [(IDLE, 32)]
             for _ in range(per_run):
-                # 500 ns between excursions. Packing them tighter than the write
-                # path's own sustained floor makes the target drop some of the ones
-                # it accepted, which reads exactly like a rejection and is not one.
-                seq += [(IDLE | DRIVEN | data, 100), (CSW_LOW | DRIVEN | data, ticks)]
+                seq += gap + [(CSW_LOW | DRIVEN | data, ticks)]
             events(p, seq + [(IDLE | DRIVEN | data, 260), (IDLE, 260)])
         landed = p.vram_read(GLITCH, trials + 16)
         stray = sum(1 for b in landed if b not in (0, data))
@@ -550,22 +593,11 @@ def conformance(p, failures, notes):
     # control write moves the address and a data write does not. Both halves of the
     # latch are driven at the same setup, since either landing on the wrong port
     # breaks it.
-    p.vram_write(GLITCH, bytes((0x77, 0x88)))
     low = t(DATASHEET_NS["tw(WL)"])
     for name, setup in (("tsu(A-WL) at minimum", t(DATASHEET_NS["tsu(A-WL)"])),
                         ("tsu(A-WL) at 10x", t(300))):
-        p.set_address(GLITCH + 1)                      # somewhere else entirely
-        target, seq = GLITCH, [(IDLE, 32)]
-        for byte in (target & 0xff, target >> 8):
-            seq += [(IDLE | DRIVEN | byte, 32),        # OE and data, MODE still low
-                    (MODE_IDLE | DRIVEN | byte, setup),
-                    (MODE_CSW_LOW | DRIVEN | byte, low),
-                    (MODE_IDLE | DRIVEN | byte, low),
-                    (IDLE | DRIVEN | byte, 32)]        # MODE back low between halves
-        seq.append((IDLE, 260))
-        events(p, seq)
-        got = p.read_port(PORT_DATA, 1)
-        if got != bytes((0x77,)):
+        got = control_write(p, control_pair(GLITCH, setup, low, 2 * low, spaced(32)))
+        if got != LANDED:
             failures.append("%s: the control write did not set the address (read %s, "
                             "expected 77)" % (name, got.hex()))
         checks += 1
@@ -598,17 +630,12 @@ def conformance(p, failures, notes):
 
     # tw(WL) at the datasheet minimum, and tw(CS-H1) as the gap between two of them.
     # 8 us is more than one event can hold, so the gap is several with identical pins.
-    gap = t(DATASHEET_NS["tw(CS-H1)"])
-    chunk, rest = 255, []
-    while gap > 0:
-        step = min(chunk, gap)
-        rest.append((IDLE, max(step, EVENT_FLOOR_TICKS)))
-        gap -= step
     p.vram_write(GLITCH, bytes(4))
     p.set_address(GLITCH, write=True)
     events(p, [(IDLE, 32), (IDLE | DRIVEN | 0x11, 32),
                (CSW_LOW | DRIVEN | 0x11, t(DATASHEET_NS["tw(WL)"])),
-               (IDLE | DRIVEN | 0x11, 32)] + [(w | DRIVEN | 0x11, d) for w, d in rest] +
+               (IDLE | DRIVEN | 0x11, 32)] +
+           pause(IDLE | DRIVEN | 0x11, t(DATASHEET_NS["tw(CS-H1)"])) +
            [(IDLE | DRIVEN | 0x22, 32),
             (CSW_LOW | DRIVEN | 0x22, t(DATASHEET_NS["tw(WL)"])),
             (IDLE | DRIVEN | 0x22, 260), (IDLE | 0x22, 260)])
@@ -639,31 +666,22 @@ def mode_hold(p, failures, notes):
     test that cannot run must not look like one that ran.
     """
     t = p.ticks
-    p.vram_write(GLITCH, bytes((0x77, 0x88)))
     checks = 0
 
     # th(WL-A): MODE is guaranteed for 30 ns after /CSW falls and no longer. Drop it
     # at exactly 30 ns and the control write must still reach the control port.
+    low = t(DATASHEET_NS["tw(WL)"])
     for name, hold_ns in (("th(WL-A) at minimum", DATASHEET_NS["th(WL-A)"]),
                           ("th(WL-A) at 2x", 60)):
-        p.set_address(GLITCH + 1)
-        target, seq, low = GLITCH, [(IDLE, 32)], t(DATASHEET_NS["tw(WL)"])
-        for byte in (target & 0xff, target >> 8):
-            seq += [(IDLE | DRIVEN | byte, 32),
-                    (MODE_IDLE | DRIVEN | byte, t(DATASHEET_NS["tsu(A-WL)"])),
-                    (MODE_CSW_LOW | DRIVEN | byte, t(hold_ns)),
-                    (CSW_LOW | DRIVEN | byte, low - t(hold_ns)),   # MODE goes invalid
-                    (IDLE | DRIVEN | byte, low)]
-        seq.append((IDLE, 260))
         try:
-            events(p, seq)
+            got = control_write(p, control_pair(
+                GLITCH, t(DATASHEET_NS["tsu(A-WL)"]), low, t(hold_ns), spaced(low)))
         except ProbeError as why:
             notes.append("  th(WL-A) and tsu(A-RL) UNREACHABLE: %s" % why)
             notes.append("  the probe refuses MODE moving inside a strobe; flash a "
                          "protocol 2 build with the relaxed validator")
             return checks
-        got = p.read_port(PORT_DATA, 1)
-        if got != bytes((0x77,)):
+        if got != LANDED:
             failures.append("%s: MODE released at the datasheet minimum and the control "
                             "write did not reach the control port (read %s, expected 77)"
                             % (name, got.hex()))
@@ -759,7 +777,7 @@ def split(total):
     return setup, pulse, total - setup - pulse
 
 
-def sustained(p, read, count, repeat, setup, pulse, hold, divider=1):
+def sustained(p, read, count, repeat, setup, pulse, hold, divider=None):
     """Verified bursts at one timing, as (passes, attempts, errors).
 
     The probe writes the pattern and reads it back at its safe timing either side,
@@ -769,7 +787,7 @@ def sustained(p, read, count, repeat, setup, pulse, hold, divider=1):
     wrong in tens of bytes out of thousands, and "1 of 4 passed" throws away the
     part of that which says how close it was.
     """
-    p.command("TIMING", setup, pulse, hold, divider)
+    p.command("TIMING", setup, pulse, hold, divider or SWEEP_DIVIDER)
     passes = errors = 0
     for index in range(repeat):
         answer = p.command("STRESS", 1 if read else 0, count, 39192 + index, 1)
@@ -965,7 +983,7 @@ def strobe_limit(p, read, failures, notes, count=BURST):
     land about 15 ns above the point where the window sweep says data is valid. Two
     methods agreeing is worth more than either one's absolute number.
     """
-    tick = p.tick_ns
+    tick = p.tick_ns * SWEEP_DIVIDER
     what = "read" if read else "write"
 
     def run_at(pulse, repeat):
@@ -976,8 +994,8 @@ def strobe_limit(p, read, failures, notes, count=BURST):
     finally:
         p.command("TIMING", *SAFE_TIMING)
     if edge is None:
-        failures.append("%s strobe: no width up to 1275 ns transferred correctly"
-                        % what)
+        failures.append("%s strobe: no width up to %g ns transferred correctly"
+                        % (what, 255 * tick))
         return rows
     rate_note(notes, "minimum %s strobe width" % what, rows, DATASHEET_NS["tw(WL)"])
     return rows
@@ -999,7 +1017,7 @@ def recovery_limit(p, read, failures, notes, count=BURST):
     The other half of the split: this is the target's own turnaround, the part of
     the period that has nothing to do with how long the host asserts anything.
     """
-    tick = p.tick_ns
+    tick = p.tick_ns * SWEEP_DIVIDER
     what = "read" if read else "write"
 
     def run_at(gap, repeat):
@@ -1012,8 +1030,8 @@ def recovery_limit(p, read, failures, notes, count=BURST):
     finally:
         p.command("TIMING", *SAFE_TIMING)
     if edge is None:
-        failures.append("%s recovery: no gap up to 2550 ns transferred correctly"
-                        % what)
+        failures.append("%s recovery: no gap up to %g ns transferred correctly"
+                        % (what, 510 * tick))
         return rows
     rate_note(notes, "minimum inter-access %s recovery" % what, rows)
     return rows
@@ -1046,19 +1064,8 @@ def mode_window(p, failures, notes, trials=8):
     target, low = GLITCH, p.ticks(DATASHEET_NS["tw(WL)"])
     setup = p.ticks(DATASHEET_NS["tsu(A-WL)"])
     for hold in range(EVENT_FLOOR_TICKS, low - EVENT_FLOOR_TICKS + 1):
-        landed = 0
-        for _ in range(trials):
-            p.vram_write(target, bytes((0x77, 0x88, 0x99, 0xaa)))
-            p.set_address(target + 1)
-            seq = [(IDLE, 32)]
-            for byte in (target & 0xff, target >> 8):
-                seq += [(IDLE | DRIVEN | byte, 32),
-                        (MODE_IDLE | DRIVEN | byte, setup),
-                        (MODE_CSW_LOW | DRIVEN | byte, hold),
-                        (CSW_LOW | DRIVEN | byte, low - hold),
-                        (IDLE | DRIVEN | byte, low)]
-            events(p, seq + [(IDLE, 260)])
-            landed += p.read_port(PORT_DATA, 1) == bytes((0x77,))
+        seq = control_pair(target, setup, low, hold, spaced(low))
+        landed = sum(control_write(p, seq, target) == LANDED for _ in range(trials))
         rows.append({"ns": hold * tick, "trials": trials, "hits": landed})
         if landed == trials and len(rows) > 3:
             break
@@ -1071,6 +1078,51 @@ def mode_window(p, failures, notes, trials=8):
         notes.append("  that is %g ns outside the datasheet, so a host releasing MODE "
                      "at the guaranteed minimum puts its control write on the data port"
                      % (limits["clean_from"] - DATASHEET_NS["th(WL-A)"]))
+    return rows
+
+
+def mode_release(p, failures, notes, trials=4):
+    """Where MODE may drop, from inside the strobe to well after it rises.
+
+    `mode-window` stops once the hold is enough. This keeps going past the rise, so
+    a target that samples MODE at the rising edge rather than the falling one shows
+    up as control writes lost late in the sweep rather than early.
+    """
+    tick, rows = p.tick_ns, []
+    low, setup = p.ticks(DATASHEET_NS["tw(WL)"]), p.ticks(DATASHEET_NS["tsu(A-WL)"])
+    for release in range(EVENT_FLOOR_TICKS, low + 5 * EVENT_FLOOR_TICKS, EVENT_FLOOR_TICKS):
+        seq = control_pair(GLITCH, setup, low, release, spaced(low))
+        landed = sum(control_write(p, seq) == LANDED for _ in range(trials))
+        rows.append({"ns": release * tick, "trials": trials, "hits": landed})
+    notes.append("MODE released at each point after /CSW falls, which rises at %g ns: %s"
+                 % (low * tick, curve(rows)))
+    late = [r["ns"] for r in rows if r["ns"] >= low * tick and r["hits"] < r["trials"]]
+    if late:
+        notes.append("  control writes lost with MODE released at or after the rise, at "
+                     "%s, so MODE is sampled late in the strobe" % ", ".join("%g ns" % n for n in late))
+    return rows
+
+
+def control_gap(p, failures, notes, trials=6):
+    """How close the two bytes of a control write may be.
+
+    Measured from the first byte's /CSW rise to the second's fall. A real TMS9918A
+    needs about a microsecond here, far more than any data access, so a host that
+    writes the address bytes back to back is the one that finds it.
+    """
+    tick, rows = p.tick_ns, []
+    low, setup = p.ticks(DATASHEET_NS["tw(WL)"]), p.ticks(DATASHEET_NS["tsu(A-WL)"])
+    hold, lead = p.ticks(DATASHEET_NS["th(WL-A)"]), 32 + setup
+    gaps = [EVENT_FLOOR_TICKS] + [p.ticks(ns) - lead for ns in
+                                  (400, 600, 800, 1000, 1200, 1400, 1600, 2000, 2400, 3000)]
+    for gap in gaps:
+        seq = control_pair(GLITCH, setup, low, hold, gap)
+        landed = sum(control_write(p, seq) == LANDED for _ in range(trials))
+        rows.append({"ns": (gap + lead) * tick, "trials": trials, "hits": landed})
+    limits = measure(rows)
+    notes.append("control write's second byte lands from %s after the first byte's /CSW "
+                 "rises" % _ns(limits["clean_from"]))
+    notes.append("  " + curve(rows))
     return rows
 
 
@@ -1116,18 +1168,18 @@ def alternation(p, failures, notes, pairs=512, datum=0xA5):
         for _ in range(repeat):
             p.vram_write(0, bytes(2 * pairs))
             p.set_address(0, write=True)
-            p.command("EVENTS", 1, words, pairs)
+            p.command("EVENTS", SWEEP_DIVIDER, words, pairs)
             wrong = sum(1 for a, b in zip(p.vram_read(0, 2 * pairs), want) if a != b)
             errors += wrong
             passes += wrong == 0
         return passes, repeat, errors
 
-    tick = p.tick_ns
+    tick = p.tick_ns * SWEEP_DIVIDER
     edge, rows = limit(p, run_at, lambda v: v * tick / 2.0, 6 * EVENT_FLOOR_TICKS, 500,
                        count=2 * pairs, repeat=6, points=40, step=2)
     if edge is None:
         failures.append("alternation: a write and a read alternating never ran clean, "
-                        "at any period up to 1.25 us per access")
+                        "at any period up to %g ns per access" % (250 * tick))
         return rows
     rate_note(notes, "minimum alternating read/write period, per access", rows)
     notes.append("  %d pairs per run, so the transceiver turns around %d times without "
@@ -1142,8 +1194,8 @@ def alternation(p, failures, notes, pairs=512, datum=0xA5):
     # whenever one read misses.
     verified = bracket(lambda v: alternation_reads(p, v, datum)[0] == 8, edge, 1000)
     if verified is None:
-        failures.append("alternation: no period up to 1.25 us per access returned the "
-                        "written byte on the read that follows the write")
+        failures.append("alternation: no period up to %g ns per access returned the "
+                        "written byte on the read that follows the write" % (500 * tick))
         return rows
     notes.append("  reads return the right byte only from %g ns per access, %.1fx the "
                  "%g ns at which the accesses merely all count - a host that alternates "
@@ -1172,7 +1224,7 @@ def alternation_reads(p, total, datum, rounds=8, pairs=10):
         # that ran too fast to be understood cannot leave this one half-addressed.
         p.status()
         p.set_address(0, write=True)
-        data = bytes.fromhex(p.command("EVENTS", 1, words)["data"])
+        data = bytes.fromhex(p.command("EVENTS", SWEEP_DIVIDER, words)["data"])
         good += all(data[6 * i + 4] == datum for i in range(pairs))
     return good, rounds
 
@@ -1235,15 +1287,15 @@ def capture_case(start, low=40, gap=100):
     strobe, end exactly on the edge, or start on it, but it cannot be narrower and
     it cannot straddle the edge.
     """
+    seq = pause(IDLE | DRIVEN | POISON, spaced(gap))
     if start + EVENT_FLOOR_TICKS <= 0:
         before = -start
-        seq = [(IDLE | DRIVEN | POISON, gap),
-               (CSW_LOW | DRIVEN | POISON, low - before),
+        seq += [(CSW_LOW | DRIVEN | POISON, low - before),
                (CSW_LOW | DRIVEN | DATUM, EVENT_FLOOR_TICKS)]
         if before > EVENT_FLOOR_TICKS:
             seq.append((CSW_LOW | DRIVEN | POISON, before - EVENT_FLOOR_TICKS))
     else:
-        seq = [(IDLE | DRIVEN | POISON, gap), (CSW_LOW | DRIVEN | POISON, low)]
+        seq.append((CSW_LOW | DRIVEN | POISON, low))
         if start:
             seq.append((IDLE | DRIVEN | POISON, start))
         seq.append((IDLE | DRIVEN | DATUM, EVENT_FLOOR_TICKS))
@@ -1315,7 +1367,7 @@ def write_window(p, failures, notes, trials=8):
             for s, h in zip(starts, hits)]
     width = EVENT_FLOOR_TICKS * tick
     notes.append("write data sample, by 25 ns presence window (ns from /CSW rising):")
-    notes.append("  " + curve([r for r in rows if r["hits"]]) or "  nothing hit")
+    notes.append("  " + (curve([r for r in rows if r["hits"]]) or "nothing hit"))
     always = [r["ns"] for r in rows if r["hits"] == r["trials"]]
     seen = [r["ns"] for r in rows if r["hits"]]
     if always:
@@ -1364,9 +1416,10 @@ def burst_floor(p, failures, notes, read=True):
                 return passes == repeat
 
             clean = bracket(attempt, 17, 500)
+            tick = p.tick_ns * SWEEP_DIVIDER
             legs.append({"leg": "%d bytes" % count, "bytes": count, "repeat": repeat,
-                         "clean_ns": clean * p.tick_ns if clean else None,
-                         "rows": [{"ns": clean * p.tick_ns if clean else 0,
+                         "clean_ns": clean * tick if clean else None,
+                         "rows": [{"ns": clean * tick if clean else 0,
                                    "trials": len(tried), "hits": sum(tried)}]})
     finally:
         p.command("TIMING", *SAFE_TIMING)
@@ -1429,7 +1482,7 @@ def display_load(p, failures, notes):
     """
     p.register(5, SPRITES >> 7)
     p.vram_write(SPRITES, bytes((0xD0,)))
-    legs = []
+    legs, tick = [], p.tick_ns * SWEEP_DIVIDER
     try:
         # The floor itself is a one-shot answer and moves by a tick or two between
         # runs, so the loss rate at one fixed period below it carries the
@@ -1450,8 +1503,8 @@ def display_load(p, failures, notes):
             clean = bracket(
                 lambda v: sustained(p, True, BURST, 3, *split(v))[0] == 3, 17, 500)
             legs.append({"leg": name, "r0": r0, "r1": r1,
-                         "clean_ns": clean * p.tick_ns if clean else None,
-                         "rows": [{"ns": total * p.tick_ns, "trials": attempts,
+                         "clean_ns": clean * tick if clean else None,
+                         "rows": [{"ns": total * tick, "trials": attempts,
                                    "hits": passes, "errors": errors,
                                    "bytes": BURST * attempts}]})
     finally:
@@ -1459,7 +1512,7 @@ def display_load(p, failures, notes):
         p.register(0, 0x00)
         p.register(1, 0xC0)
     notes.append("read floor and loss by display state, probed at %g ns per access:"
-                 % (total * p.tick_ns))
+                 % (total * tick))
     for leg in legs:
         row = leg["rows"][0]
         notes.append("  %-12s clean from %-8s  %d/%d bursts perfect, %.2f%% of bytes "
@@ -1531,7 +1584,7 @@ def profiles(p, failures, notes, count=1024, repeat=4):
         # report how much room it has rather than only that it passed.
         floor = bracket(lambda v: sustained(p, True, BURST, 3, *split(v))[0] == 3,
                         17, 500)
-        margin = floor * p.tick_ns if floor else 0
+        margin = floor * p.tick_ns * SWEEP_DIVIDER if floor else 0
         for name, period_ns, strobe_ns, machines in PROFILES:
             shape = profile_timing(p, period_ns, strobe_ns)
             if shape is None:
@@ -1581,6 +1634,8 @@ GROUPS = {
     "mode-flip": mode_flip,
     "drive": drive_control,
     "mode-window": mode_window,
+    "mode-release": mode_release,
+    "control-gap": control_gap,
     "read-window": read_window,
     "write-window": write_window,
     "read-strobe": read_strobe,
@@ -1603,34 +1658,61 @@ GROUPS = {
 ORDER = ("walking", "address", "wrap", "readahead", "register", "latch", "status",
          "palette-port", "phantom", "conformance", "mode-flip", "glitch-write-start", "glitch-write-end",
          "glitch-read-start", "glitch-read-end", "drive",
-         "mode-window", "read-window", "write-window", "read-strobe", "write-strobe",
-         "read-recovery", "write-recovery", "read-period", "write-period", "alternation",
-         "read-burst", "write-burst", "display", "profiles")
+         "mode-window", "mode-release", "control-gap", "read-window", "write-window",
+         "read-strobe", "write-strobe", "read-recovery", "write-recovery", "read-period",
+         "write-period", "alternation", "read-burst", "write-burst", "display", "profiles")
 
 # The sweeps return rows rather than a check count: they are measurements with a
 # pass/fail read off them, and the rows are what belongs in the record.
 SWEEPS = ("glitch-write-start", "glitch-write-end", "glitch-read-start",
-          "glitch-read-end", "mode-window", "read-window", "read-strobe", "write-strobe",
-          "read-recovery", "write-recovery", "read-period", "write-period",
-          "alternation")
+          "glitch-read-end", "mode-window", "mode-release", "control-gap", "read-window",
+          "read-strobe", "write-strobe", "read-recovery", "write-recovery", "read-period",
+          "write-period", "alternation")
 
 # Which way round the sweep reads. A rejection sweep finds the widest excursion
 # the firmware turns away; a capability sweep finds the tightest cycle it keeps
 # up with. Same curve, opposite sentence, and printing one as the other has
 # already confused a reader once.
-CAPABILITY = ("mode-window", "read-window", "read-strobe", "write-strobe", "read-recovery",
-              "write-recovery", "read-period", "write-period", "alternation")
+CAPABILITY = ("mode-window", "mode-release", "control-gap", "read-window", "read-strobe",
+              "write-strobe", "read-recovery", "write-recovery", "read-period",
+              "write-period", "alternation")
 
 # Several sweeps under one name, each reporting itself as it goes.
 CONTROLS = ("drive", "write-window", "read-burst", "write-burst", "display")
 
 
-def run(p, only=None):
+TMS9918A_SAFE_TIMING = (51, 200, 200, 4)
+# Slower than the command timing: the display group turns the display on under STRESS.
+TMS9918A_STRESS_SAFE = (51, 200, 200, 8)
+TMS9918A_GAP_NS = 4000
+TMS9918A_SWEEP_DIVIDER = 4
+
+# TRAP: palette-port's R57 and R47 writes land on a real chip's R1 and R7.
+TMS9918A_SKIP = ("palette-port",)
+TMS9918A_RECORD = ("latch", "profiles", "mode-flip", "write-window")
+STRESS_GROUPS = ("read-strobe", "write-strobe", "read-recovery", "write-recovery",
+                 "read-period", "write-period", "read-burst", "write-burst", "display",
+                 "profiles")
+
+
+def run(p, only=None, target="pico9918", stress=True):
     failures, notes, checks, sweeps = [], [], 0, {}
+    real = target == "tms9918a"
+    if not stress:
+        notes.append("STRESS groups skipped: the probe has no SAFE command, so it would "
+                     "verify every burst faster than a real TMS9918A takes")
     for name in ORDER:
         if only and name not in only:
             continue
-        result = GROUPS[name](p, failures, notes)
+        if real:
+            if name in TMS9918A_SKIP or (name in STRESS_GROUPS and not stress):
+                continue
+            p.command("TIMING", *SAFE_TIMING)
+            p.register(1, 0x80)
+        sink = [] if real and name in TMS9918A_RECORD else failures
+        result = GROUPS[name](p, sink, notes)
+        if sink is not failures:
+            notes.extend("%s on a real TMS9918A: %s" % (name, f) for f in sink)
         if name in SWEEPS:
             sweeps[name] = {"rows": result, "limits": measure(result)}
             checks += sum(r["trials"] for r in result)
@@ -1691,13 +1773,14 @@ def cross_check(p, sweeps, notes, failures):
     window = sweeps.get("read-window", {}).get("limits", {}).get("clean_from")
     if strobe is None or window is None:
         return
-    predicted = window + 3 * p.tick_ns
+    tick = p.tick_ns * SWEEP_DIVIDER
+    predicted = window + 3 * tick
     notes.append("  cross-check: data valid %g ns after /CSR falls, the transfer engine "
                  "samples %g ns before the rise, so the shortest strobe should be %g ns "
                  "and measures %g ns - %+g ns, which is what the second read of a burst "
-                 "costs over the first" % (window, 3 * p.tick_ns, predicted, strobe,
+                 "costs over the first" % (window, 3 * tick, predicted, strobe,
                                            strobe - predicted))
-    if abs(strobe - predicted) > 5 * p.tick_ns:
+    if abs(strobe - predicted) > 5 * tick:
         failures.append("read strobe floor %g ns and read window %g ns disagree by more "
                         "than five ticks; one of the two sweeps is not measuring what "
                         "it claims" % (strobe, window))
@@ -1728,6 +1811,8 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--save", default=None, metavar="TAG",
                     help="write the result to hostbus-TAG.json in LIVE9918_RUNS, or test/live/runs")
+    ap.add_argument("--target", default="pico9918", choices=("pico9918", "tms9918a"),
+                    help="tms9918a: a real chip, at its access rate and in the groups that allow it")
     args = ap.parse_args()
     if args.list:
         for name in ORDER:
@@ -1736,9 +1821,27 @@ def main():
     where = spec(args.port)
     if not where:
         raise SystemExit("no probe port: pass --port COM10 or set LIVE9918_PROBE_CDC")
+    global SAFE_TIMING, CYCLE_GAP_TICKS, SWEEP_DIVIDER
+    probe_default = SAFE_TIMING
+    real = args.target == "tms9918a"
     with probe_module.opened(where) as p:
-        result = run(p, args.only)
-        result["rig"] = rig(p)
+        stress = True
+        if real:
+            SAFE_TIMING = TMS9918A_SAFE_TIMING
+            CYCLE_GAP_TICKS = p.ticks(TMS9918A_GAP_NS)
+            SWEEP_DIVIDER = TMS9918A_SWEEP_DIVIDER
+            try:
+                p.command("SAFE", *TMS9918A_STRESS_SAFE)
+            except ProbeError:
+                stress = False
+        try:
+            result = run(p, args.only, args.target, stress)
+            result["rig"] = rig(p)
+            result["target"] = args.target
+        finally:
+            p.command("TIMING", *probe_default)
+            if real and stress:
+                p.command("SAFE", *probe_default)
     if args.save:
         path = os.path.join(results.RUNS_DIR, "hostbus-%s.json" % args.save)
         os.makedirs(results.RUNS_DIR, exist_ok=True)
