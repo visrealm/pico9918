@@ -58,11 +58,7 @@
 
 #define tmsWriteSm 0u
 #define tmsReadSm  1u
-
-/* TMS9918A read-ahead value - firmware-owned, pushed to the read PIO by
-   PICO9918_HOST_STATUS_VISIBLE(). Not static: the macro has to inline fully into
-   the library TU that expands it. */
-extern uint8_t nextValue;
+#define tmsPresentSm 2u
 
 
 /*
@@ -126,9 +122,9 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
 
 
 /*
- * Tier-1 host op: publish the status/read-ahead word to the read PIO.
+ * Tier-1 host op: publish the status/read-ahead word to the presenter PIO.
  *
- * The read SM is
+ * The presenter SM is
  * pre-loaded with the byte the host CPU would receive next, so a /CSR must be
  * serviceable with no CPU-side latency - which is why this cannot be a call.
  *
@@ -140,41 +136,37 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
 #if PICO9918_V9938_BASE
 #define PICO9918_HOST_STATUS_VISIBLE() \
   do { \
-    uint32_t readAhead = 0xff | (nextValue << 8); \
-    if (PICO9918_V9938_ACTIVE(tms9918)) \
+    uint32_t readAhead = PICO9918_BUS(tms9918)->readAheadBuffer << 16; \
+    if (PICO9918_V9938_ACTIVE(PICO9918_BUS(tms9918))) \
     { \
-      int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
-      readAhead |= (pico9918_v9938_status_peek(vr)) << 16; \
-      readAhead |= vr << 24; \
+      int vr = TMS_REGISTER(PICO9918_BUS(tms9918), 0x0F) & 0x0F; \
+      readAhead |= (vr ? pico9918_v9938_status_peek(vr) : TMS_STATUS(PICO9918_BUS(tms9918), 0)) << 24; \
     } \
-    else if (tms9918->isUnlocked) \
+    else if (PICO9918_BUS(tms9918)->isUnlocked) \
     { \
-      int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
-      readAhead |= (TMS_STATUS(tms9918, vr)) << 16; \
-      readAhead |= vr << 24; \
+      int vr = TMS_REGISTER(PICO9918_BUS(tms9918), 0x0F) & 0x0F; \
+      readAhead |= (TMS_STATUS(PICO9918_BUS(tms9918), vr)) << 24; \
     } \
     else \
     { \
-      readAhead |= (TMS_STATUS(tms9918, 0)) << 16; \
+      readAhead |= (TMS_STATUS(PICO9918_BUS(tms9918), 0)) << 24; \
     } \
-    pio_sm_put(TMS_PIO, tmsReadSm, readAhead); \
+    pio_sm_put(TMS_PIO, tmsPresentSm, readAhead); \
   } while (0)
 #else
 #define PICO9918_HOST_STATUS_VISIBLE() \
   do { \
-    uint32_t readAhead = 0xff;              /* pin direction */ \
-    readAhead |= nextValue << 8; \
-    if (tms9918->isUnlocked) \
+    uint32_t readAhead = PICO9918_BUS(tms9918)->readAheadBuffer << 16; \
+    if (PICO9918_BUS(tms9918)->isUnlocked) \
     { \
-      int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
-      readAhead |= (TMS_STATUS(tms9918, vr)) << 16; \
-      readAhead |= vr << 24; \
+      int vr = TMS_REGISTER(PICO9918_BUS(tms9918), 0x0F) & 0x0F; \
+      readAhead |= (TMS_STATUS(PICO9918_BUS(tms9918), vr)) << 24; \
     } \
     else \
     { \
-      readAhead |= (TMS_STATUS(tms9918, 0)) << 16; \
+      readAhead |= (TMS_STATUS(PICO9918_BUS(tms9918), 0)) << 24; \
     } \
-    pio_sm_put(TMS_PIO, tmsReadSm, readAhead); \
+    pio_sm_put(TMS_PIO, tmsPresentSm, readAhead); \
   } while (0)
 #endif
 

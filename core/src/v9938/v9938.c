@@ -18,9 +18,6 @@
 
 #include <string.h>
 
-/** \brief the address of expansion RAM on a build without it */
-#define V9938_NO_ADDR 0xFFFFFFFFu
-
 /** \brief the bits of R#0-R#23 a V9938 implements */
 static const uint8_t regValueMask[24] = {
   0x7E, 0x7F, 0x7F, 0xFF, 0x3F, 0xFF, 0x3F, 0xFF, /* R#0-R#7 */
@@ -48,58 +45,14 @@ static inline uint16_t pramFromGrb(uint16_t grb)
   return (uint16_t)(r | (((g << 4) | b) << 8));
 }
 
-/** \brief the address of the next host access, and expansion RAM under R#45 MXC */
-uint32_t __time_critical_func(pico9918_v9938_cpu_addr)(PICO9918_INST_ONLY_ARG)
-{
-  uint32_t a = tms9918->currentAddress & 0x1FFFF;
-
-  /* G6 and G7 interleave: even bytes in the first 64KB, odd in the second */
-  if ((TMS_REGISTER(tms9918, TMS_REG_0) & 0x0A) == 0x0A) a = ((a << 16) | (a >> 1)) & 0x1FFFF;
-
-  if (TMS_REGISTER(tms9918, PICO9918_V9938_REG_ARG) & PICO9918_V9938_R45_MXC)
-  {
-#if PICO9918_EXP_RAM
-    a = 0x20000 | (a & 0xFFFF);
-#else
-    a = V9938_NO_ADDR;
-#endif
-  }
-  return a;
-}
-
-/** \brief step the host address */
-static inline void advance(PICO9918_INST_ONLY_ARG)
-{
-  const uint32_t a = tms9918->currentAddress;
-
-  /* TRAP: the carry past A13 stays in the counter and never reaches R#14, against the V9938 guide,
-     openMSX and MAME. TI disk DSRs write up to >3FFF and expect their next address set back in
-     bank 0; carrying into R#14 hangs FunnelWeb's FW80 on a real TI-99/4A */
-  if (TMS_REGISTER(tms9918, TMS_REG_0) & 0x0C)
-    tms9918->currentAddress = (a + 1) & 0x1FFFF;
-  else
-    tms9918->currentAddress = (a & 0x1C000) | ((a + 1) & 0x3FFF);
-}
-
-/** \brief a port 0 write: VRAM at the host address, and the read-ahead buffer too */
-void __time_critical_func(pico9918_v9938_write_data)(PICO9918_INST_ARG uint8_t data)
-{
-  tms9918->regWriteStage   = 0;
-  tms9918->readAheadBuffer = data;
-
-  const uint32_t a = pico9918_v9938_cpu_addr(PICO9918_INST_ONLY);
-  if (a != V9938_NO_ADDR) tms9918->vram.bytes[a] = data;
-  advance(PICO9918_INST_ONLY);
-}
-
 /** \brief load the read-ahead buffer from the host address and step it */
 uint8_t __time_critical_func(pico9918_v9938_fetch)(PICO9918_INST_ONLY_ARG)
 {
   tms9918->regWriteStage = 0;
 
-  const uint32_t a         = pico9918_v9938_cpu_addr(PICO9918_INST_ONLY);
-  tms9918->readAheadBuffer = (a != V9938_NO_ADDR) ? tms9918->vram.bytes[a] : 0xFF;
-  advance(PICO9918_INST_ONLY);
+  const uint32_t a         = pico9918_v9938_cpu_addr_impl(PICO9918_INST_ONLY);
+  tms9918->readAheadBuffer = (a != PICO9918_V9938_NO_ADDR) ? tms9918->vram.bytes[a] : 0xFF;
+  pico9918_v9938_advance_impl(PICO9918_INST_ONLY);
   return tms9918->readAheadBuffer;
 }
 

@@ -10,66 +10,66 @@
  */
 
 ; -----------------------------------------------------------------------------
-; tmsRead - monitor the CSR pin and send either status or data value
+; tmsPresent - keep CD0-7's output values on the byte MODE selects. It never
+;              touches a pin direction, so it only reaches the host bus while
+;              tmsRead is driving.
 ;
-;           due to the read-ahead nature of the TMS9918, we have the 
-;           possible read values already. Each tx FIFO word contains
-;           the current values for status, read data and pin direction
-;
-; fifo osr   0b|0000|rrrr|ssssssss|dddddddd|11111111|
-;              |    |reg | status |  data  | pindir |
-;
-;
-; fifo isr  
-; if mode==1 0b|000|rrrr|ssssssss|dddddddd|11111111|m|
-;              |   |reg | status |  data  | pindir |o|
-;              |   |    |        |        |        |d|
-;              |   |    |        |        |        |e|
-;
-; if mode==0 0b|m|
-;              |o|
-;              |d|
-;              |e|
-;
+; fifo osr   0b|ssssssss|dddddddd|0000000000000000|
+;              | status |  data  |                |
 
-.program tmsRead
-.define public CSR_PIN 26
+.program tmsPresent
 
+; TRAP: a new word is taken only while /CSR is high. Taken inside the strobe, the
+; CPU's refill reaches the host in place of the byte it is reading.
+;
 ; TRAP: `pull noblock` on an empty fifo copies x into osr, so tmsBusInit must
 ; seed x before this runs.
 
 .wrap_target
-waitRelease:
-  mov osr, null       ; change CD0-7 pindirs to inputs
-  wait 1 gpio CSR_PIN ; wait for CSR to go high (inactive)
-  ; Require a stable HIGH before re-arming. A brief HIGH excursion while
-  ; /CSR remains asserted must not become a second read.
-  out pindirs, 8 [8]
-  jmp pin pullLoop
-  jmp waitRelease
+  mov osr, pins
+  out y, 1                  ; /CSR
+  jmp !y show
+  pull noblock
+  mov x, osr
+show:
+  mov osr, x
+  jmp pin pick              ; MODE
+  out null, 8
+pick:
+  out pins, 8
+.wrap
 
-pullLoop:
-  pull noblock      ; continuously empty the tx fifo
-  mov x, osr        ; since we want the latest value
-  jmp pin pullLoop
+; -----------------------------------------------------------------------------
+; tmsRead - own the CD0-7 direction for the length of a read, and decide status
+;           or data from MODE as the bus is driven, under 25 ns into the strobe
+;           where the TMS9918A takes 25-50. tmsPresent keeps following MODE after
+;           that, as the TMS9918A's bus does.
+;
+; fifo isr   0b|00000000|x|m|w|r|xxxx|dddddddd|dddddddd|
+;              |        | |o|r|e|    |  CD0-7 |  CD0-7 |
+;              |        | |d|i|a|    | at the | settled|
+;              |        | |e|t|d|    |decision|        |
 
+.program tmsRead
+.define public CSR_PIN 26
+
+glitch:
+  mov isr, null
+  out pindirs, 8            ; osr is empty: release
+public start:
+  wait 0 gpio CSR_PIN
   ; TRAP: drive before the settle. U5 turns toward the host on the /CSR edge, so
-  ; any later leaves it relaying an undriven input onto the host bus.
-  out pindirs, 8
-  out pins, 8   [6] ; data byte; with the line above, ~32 ns of CSR settling
-  jmp pin waitRelease ; CSR bounced back HIGH: release the bus and re-arm
-
-  in pins, 1        ; read MODE pin (debounce verified, CSR is stable LOW)
-  mov y, isr        ; y contains MODE state
-
-  jmp !y, endPart ; still 1? loop, otherwise, let's read
-
-readStatus:  
-  out pins, 8       ; output the status byte
-  mov isr, x        ; make this status value available
-endPart:
-  in y, 1           ; TRAP: the MODE acted on above, never a fresh sample
-  push              ; push ^^^ back to cpu to process
+  ; any later leaves it relaying an undriven input onto the host bus. RP2040 has
+  ; no `mov pindirs`: this empties osr, so each bare `out pindirs, 8` releases.
+  mov osr, ~null
+  out pindirs, 32
+  in pins, 16         [10]  ; the decision: MODE reached the pin 11-20 ns before /CSR
+  jmp pin glitch            ; a LOW excursion too short to be a read
+  in pins, 8                ; the byte tmsPresent settled on for that MODE; autopush
+.wrap_target
+  wait 1 gpio CSR_PIN
+  out pindirs, 8      [14]
+  jmp pin start             ; else a HIGH excursion inside the strobe, not its end
 .wrap
 
 ; -----------------------------------------------------------------------------
@@ -95,14 +95,14 @@ endPart:
 
 waitStart:
   wait 0 gpio CSW_PIN       ; wait for CSW to go active (low)
-  mov y, pins         [7]   ; grab the initial (mode) state, one cycle after the edge
+  mov y, pins         [13]  ; grab the initial (mode) state, one cycle after the edge
   jmp pin waitStart         ; CSW back HIGH already: a glitch, not a cycle
 pollWriteLoop:
   mov x, pins               ; continuously grab pin state
   jmp pin captureWrite      ; and wait for csw high
   jmp pollWriteLoop
 captureWrite:
-  nop                 [7]   ; ~32 ns debounce delay for CSW settling
+  nop                 [13]  ; ~56 ns debounce delay for CSW settling
   jmp pin confirmed         ; if CSW still HIGH, it's stable
   jmp pollWriteLoop         ; if CSW bounced back LOW, retry
 confirmed:

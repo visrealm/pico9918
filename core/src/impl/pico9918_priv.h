@@ -265,14 +265,14 @@ extern uint8_t pico9918_gpu_regs[PICO9918_GPU_REG_BYTES];
 #endif
 
 #if PICO9918_V9938_BASE
-#define TMS_REGISTER(T, R)    (T->live.registers[R])
+#define PICO9918_REGISTERS(T) ((T)->live.registers)
 #define TMS_STATUS(T, R)      (T->live.status[R])
 #define PICO9918_PRAM_FIELD   live.pram
 #define PICO9918_SCANLINE(T)  ((T)->live.scanline)
 #define PICO9918_BLANKING(T)  ((T)->live.blanking)
 #define PICO9918_DMA_PORTS(T) ((T)->live.dma)
 #else
-#define TMS_REGISTER(T, R)    (T->vram.map.registers[R])
+#define PICO9918_REGISTERS(T) ((T)->vram.map.registers)
 #define TMS_STATUS(T, R)      (T->vram.map.status[R])
 #define PICO9918_PRAM_FIELD   vram.map.pram
 #define PICO9918_SCANLINE(T)  ((T)->vram.map.scanline)
@@ -280,6 +280,20 @@ extern uint8_t pico9918_gpu_regs[PICO9918_GPU_REG_BYTES];
 #define PICO9918_DMA_PORTS(T) (&(T)->vram.bytes[0x8000])
 #endif
 #define PICO9918_PRAM(T) ((T)->PICO9918_PRAM_FIELD)
+
+/* TRAP: Thumb-1 reaches 31 bytes past a base, and from the instance pointer the registers and
+   the bus state are 128KB away, so each access costs its own literal. These two pointers put a
+   base beside each. PICO9918_BUS is the same instance addressed from its bus state: a function
+   that uses it must take everything from it, or it pays for both pointers. */
+#if PICO9918_SINGLE_INSTANCE && PICO9918_BASE_POINTERS
+extern uint8_t* const pico9918_regs_base;
+extern uint8_t* const pico9918_bus_base;
+#define TMS_REGISTER(T, R) (pico9918_regs_base[R])
+#define PICO9918_BUS(T)    ((pico9918_t*)(pico9918_bus_base - offsetof(pico9918_t, currentAddress)))
+#else
+#define TMS_REGISTER(T, R) (PICO9918_REGISTERS(T)[R])
+#define PICO9918_BUS(T)    (T)
+#endif
 
 /* Graphics II is the A in TMS9918A: the pre-A personality does not decode R0 M3.
    PICO9918_HAS folds to a literal true without the runtime switch. */
@@ -592,7 +606,6 @@ void pico9918_write_reg_value_impl(PICO9918_INST_ARG uint8_t regSelect, uint8_t 
   (PICO9918_V9938_ACTIVE(T) ? PICO9918_V9938_IL_EO(T) : (TMS_REGISTER(T, TMS_REG_0) & TMS_R0_DOUBLE_ROWS) != 0)
 
 void pico9918_v9938_write_ctrl(PICO9918_INST_ARG uint8_t data);
-void pico9918_v9938_write_data(PICO9918_INST_ARG uint8_t data);
 uint8_t pico9918_v9938_fetch(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_write_palette(PICO9918_INST_ARG uint8_t data);
 void pico9918_v9938_write_indirect(PICO9918_INST_ARG uint8_t data);
@@ -600,7 +613,44 @@ void pico9918_v9938_write_reg(PICO9918_INST_ARG uint8_t reg, uint8_t value);
 uint8_t pico9918_v9938_status_peek(PICO9918_INST_ARG uint8_t reg);
 void pico9918_v9938_status_read(PICO9918_INST_ARG uint8_t reg);
 void pico9918_v9938_reset(PICO9918_INST_ONLY_ARG);
-uint32_t pico9918_v9938_cpu_addr(PICO9918_INST_ONLY_ARG);
+
+/** \brief the address of expansion RAM on a build without it */
+#define PICO9918_V9938_NO_ADDR 0xFFFFFFFFu
+
+/** \brief the address of the next host access, and expansion RAM under R#45 MXC */
+PICO9918_INLINE_HOT uint32_t pico9918_v9938_cpu_addr_impl(PICO9918_INST_ONLY_ARG)
+{
+  const pico9918_t* const bus = PICO9918_BUS(tms9918);
+  uint32_t a                  = bus->currentAddress & 0x1FFFF;
+
+  /* G6 and G7 interleave: even bytes in the first 64KB, odd in the second */
+  if ((TMS_REGISTER(bus, TMS_REG_0) & 0x0A) == 0x0A) a = ((a << 16) | (a >> 1)) & 0x1FFFF;
+
+  if (TMS_REGISTER(bus, PICO9918_V9938_REG_ARG) & PICO9918_V9938_R45_MXC)
+  {
+#if PICO9918_EXP_RAM
+    a = 0x20000 | (a & 0xFFFF);
+#else
+    a = PICO9918_V9938_NO_ADDR;
+#endif
+  }
+  return a;
+}
+
+/** \brief step the host address */
+PICO9918_INLINE_HOT void pico9918_v9938_advance_impl(PICO9918_INST_ONLY_ARG)
+{
+  pico9918_t* const bus = PICO9918_BUS(tms9918);
+  const uint32_t a      = bus->currentAddress;
+
+  /* TRAP: the carry past A13 stays in the counter and never reaches R#14, against the V9938 guide,
+     openMSX and MAME. TI disk DSRs write up to >3FFF and expect their next address set back in
+     bank 0; carrying into R#14 hangs FunnelWeb's FW80 on a real TI-99/4A */
+  if (TMS_REGISTER(bus, TMS_REG_0) & 0x0C)
+    bus->currentAddress = (a + 1) & 0x1FFFF;
+  else
+    bus->currentAddress = (a & 0x1C000) | ((a + 1) & 0x3FFF);
+}
 
 /** \brief M5 M4 M3 M2 M1, the V9938's mode number: G4 0x0C, G5 0x10, G6 0x14, G7 0x1C */
 #define PICO9918_V9938_MODE_BITS(T)                                                                \
@@ -631,19 +681,21 @@ uint32_t pico9918_v9938_cmd_pay(PICO9918_INST_ARG uint32_t budget);
  */
 PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data)
 {
+  pico9918_t* const bus = PICO9918_BUS(tms9918);
+
 #if PICO9918_V9938_BASE
-  if (PICO9918_V9938_ACTIVE(tms9918))
+  if (PICO9918_V9938_ACTIVE(bus))
   {
     pico9918_v9938_write_ctrl(PICO9918_INST data);
     return;
   }
 #endif
-  if (tms9918->regWriteStage == 0)
+  if (bus->regWriteStage == 0)
   {
     /* first stage byte - either an address LSB or a register value */
 
-    tms9918->regWriteStage0Value = data;
-    tms9918->regWriteStage       = 1;
+    bus->regWriteStage0Value = data;
+    bus->regWriteStage       = 1;
   }
   else
   {
@@ -653,21 +705,21 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
     {
       if ((data & 0x40) == 0) // 64 registers, so only bit 6 is reserved
       {
-        pico9918_write_reg_value_impl(PICO9918_INST data, tms9918->regWriteStage0Value);
+        pico9918_write_reg_value_impl(PICO9918_INST data, bus->regWriteStage0Value);
       }
     }
     else /* address */
     {
-      tms9918->currentAddress = tms9918->regWriteStage0Value | ((data & 0x3f) << 8);
+      bus->currentAddress = bus->regWriteStage0Value | ((data & 0x3f) << 8);
       if ((data & 0x40) == 0)
       {
-        tms9918->readAheadBuffer =
-          tms9918->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST tms9918->currentAddress)];
-        TMS_STATUS(tms9918, PICO9918_SR_REG_VALUE) = TMS_REGISTER(tms9918, data & 0x3f);
-        tms9918->currentAddress += (int8_t)TMS_REGISTER(tms9918, PICO9918_REG_VRAM_INC); // increment register
+        bus->readAheadBuffer =
+          bus->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST bus->currentAddress)];
+        TMS_STATUS(bus, PICO9918_SR_REG_VALUE) = TMS_REGISTER(bus, data & 0x3f);
+        bus->currentAddress += (int8_t)TMS_REGISTER(bus, PICO9918_REG_VRAM_INC); // increment register
       }
     }
-    tms9918->regWriteStage = 0;
+    bus->regWriteStage = 0;
   }
 }
 
@@ -814,47 +866,54 @@ PICO9918_INLINE_HOT uint8_t pico9918_peek_status_impl(PICO9918_INST_ONLY_ARG)
  */
 PICO9918_INLINE_HOT void pico9918_write_data_impl(PICO9918_INST_ARG uint8_t data)
 {
+  pico9918_t* const bus = PICO9918_BUS(tms9918);
+
 #if PICO9918_V9938_BASE
-  if (PICO9918_V9938_ACTIVE(tms9918))
+  if (PICO9918_V9938_ACTIVE(bus))
   {
-    pico9918_v9938_write_data(PICO9918_INST data);
+    bus->regWriteStage   = 0;
+    bus->readAheadBuffer = data;
+
+    const uint32_t a = pico9918_v9938_cpu_addr_impl(PICO9918_INST_ONLY);
+    if (a != PICO9918_V9938_NO_ADDR) bus->vram.bytes[a] = data;
+    pico9918_v9938_advance_impl(PICO9918_INST_ONLY);
     return;
   }
 #endif
-  if (TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_CONTROL) &
+  if (TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) &
       PICO9918_R47_DATA_PORT) // data port is in palette mode
   {
-    if (tms9918->palWriteStage == 0)
+    if (bus->palWriteStage == 0)
     {
-      tms9918->palWriteStage0Value = data & 0x0f;
-      ++tms9918->palWriteStage;
+      bus->palWriteStage0Value = data & 0x0f;
+      ++bus->palWriteStage;
     }
     else
     {
-      tms9918->palWriteStage = 0;
+      bus->palWriteStage = 0;
 
       // this looks backwards because ARM is little-endian, TMS9900 is big-endian.
-      PICO9918_PRAM(tms9918)[TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_CONTROL) & PICO9918_R47_INDEX] =
-        (tms9918->palWriteStage0Value) | (data << 8);
-      tms9918->palDirty = 1;
+      PICO9918_PRAM(bus)[TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) & PICO9918_R47_INDEX] =
+        (bus->palWriteStage0Value) | (data << 8);
+      bus->palDirty = 1;
 
       // reset data port palette mode
-      if (TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_CONTROL) & PICO9918_R47_AUTO_INC)
+      if (TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) & PICO9918_R47_AUTO_INC)
       {
-        ++TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_CONTROL);
+        ++TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL);
       }
       else
       {
-        TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_CONTROL) &= (uint8_t)~PICO9918_R47_DATA_PORT;
+        TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) &= (uint8_t)~PICO9918_R47_DATA_PORT;
       }
     }
   }
   else
   {
-    tms9918->regWriteStage                                                         = 0;
-    tms9918->readAheadBuffer                                                       = data;
-    tms9918->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST tms9918->currentAddress)] = data;
-    tms9918->currentAddress += (int8_t)TMS_REGISTER(tms9918, PICO9918_REG_VRAM_INC); // increment register
+    bus->regWriteStage                                                         = 0;
+    bus->readAheadBuffer                                                       = data;
+    bus->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST bus->currentAddress)] = data;
+    bus->currentAddress += (int8_t)TMS_REGISTER(bus, PICO9918_REG_VRAM_INC); // increment register
   }
 }
 
@@ -878,17 +937,38 @@ PICO9918_INLINE_HOT uint8_t pico9918_read_data_impl(PICO9918_INST_ONLY_ARG)
   return currentValue;
 }
 
-/** \brief refill the read-ahead buffer from the current address and return the new value */
-PICO9918_INLINE_HOT uint8_t pico9918_read_ahead_data_impl(PICO9918_INST_ONLY_ARG)
+/** \brief refill the read-ahead buffer from the current address, publish it and advance */
+PICO9918_INLINE_HOT void pico9918_read_ahead_data_impl(PICO9918_INST_ONLY_ARG)
 {
+  pico9918_t* const bus = PICO9918_BUS(tms9918);
+
 #if PICO9918_V9938_BASE
-  if (PICO9918_V9938_ACTIVE(tms9918)) return pico9918_v9938_fetch(PICO9918_INST_ONLY);
+  const bool v9938 = PICO9918_V9938_ACTIVE(bus);
+  if (v9938)
+  {
+    const uint32_t a     = pico9918_v9938_cpu_addr_impl(PICO9918_INST_ONLY);
+    bus->readAheadBuffer = (a != PICO9918_V9938_NO_ADDR) ? bus->vram.bytes[a] : 0xFF;
+  }
+  else
 #endif
-  tms9918->regWriteStage = 0;
-  tms9918->readAheadBuffer =
-    tms9918->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST tms9918->currentAddress)];
-  tms9918->currentAddress += (int8_t)TMS_REGISTER(tms9918, PICO9918_REG_VRAM_INC); // increment register
-  return tms9918->readAheadBuffer;
+  {
+    bus->readAheadBuffer =
+      bus->vram.bytes[pico9918_cpu_vram_addr_impl(PICO9918_INST bus->currentAddress)];
+  }
+
+  /* TRAP: publish before the bookkeeping - the host's next read is waiting on this and nothing else */
+  PICO9918_HOST_STATUS_VISIBLE();
+
+#if PICO9918_V9938_BASE
+  if (v9938)
+  {
+    bus->regWriteStage = 0;
+    pico9918_v9938_advance_impl(PICO9918_INST_ONLY);
+    return;
+  }
+#endif
+  bus->regWriteStage = 0;
+  bus->currentAddress += (int8_t)TMS_REGISTER(bus, PICO9918_REG_VRAM_INC); // increment register
 }
 
 /** \brief return the buffered value without reading VRAM or advancing the address */
@@ -901,7 +981,7 @@ PICO9918_INLINE_HOT uint8_t pico9918_read_data_no_inc_impl(PICO9918_INST_ONLY_AR
 /* port is (MODE1 << 1) | MODE. Ports 2 and 3 are the V9938's alone; anything else aliases them */
 PICO9918_INLINE_HOT void pico9918_write_port_impl(PICO9918_INST_ARG uint8_t port, uint8_t data)
 {
-  uint8_t probe = tms9918->config[PICO9918_CONF_MDE1_PROBE];
+  uint8_t probe = PICO9918_BUS(tms9918)->config[PICO9918_CONF_MDE1_PROBE];
 
   if ((port & 2) | probe)
   {
@@ -910,10 +990,10 @@ PICO9918_INLINE_HOT void pico9918_write_port_impl(PICO9918_INST_ARG uint8_t port
       const uint8_t diff = (port ^ data) & 3;
 
       probe = (probe - 1) | (diff ? PICO9918_MDE1_INVERTED : 0) | (diff != 2 ? PICO9918_MDE1_PASS : 0);
-      tms9918->config[PICO9918_CONF_MDE1_PROBE] = probe;
+      PICO9918_BUS(tms9918)->config[PICO9918_CONF_MDE1_PROBE] = probe;
       return;
     }
-    if ((port & 2) && PICO9918_V9938_PORTS(tms9918))
+    if ((port & 2) && PICO9918_V9938_PORTS(PICO9918_BUS(tms9918)))
     {
       if (port & 1)
         pico9918_v9938_write_indirect(PICO9918_INST data);

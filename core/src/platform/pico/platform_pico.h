@@ -21,6 +21,12 @@
 #include "hardware/sync.h"
 #include "pico/divider.h"
 
+/* Thumb-1 reaches 31 words past a base: address the registers and the bus state from pointers of
+   their own, as impl/pico9918_priv.h describes */
+#if PICO_RP2040
+#define PICO9918_BASE_POINTERS 1
+#endif
+
 /*
  * Tier-1 host op: drive the /INT pin.
  *

@@ -66,7 +66,11 @@ void initLookups(void);
 // the palette with MPU regions that are whole 256-byte pages, and neither
 // range may cross a page boundary. A 256-aligned instance is what fixes where
 // inside its page each range lands.
+#if PICO9918_BASE_POINTERS
+pico9918_t __aligned(256) PICO9918_UNINITIALIZED(tms9918Inst);
+#else
 static pico9918_t __aligned(256) PICO9918_UNINITIALIZED(tms9918Inst);
+#endif
 
 /* const so the instance address is a link-time constant rather than a pointer the
    emitters have to load and keep live: every field offset then folds into its own

@@ -32,13 +32,20 @@
    from pico9918HostOps.h, which the library's platform dispatch header pulls in -
    so the ops expand inside the library TUs that need them as well as here. */
 
-/** \brief the byte the read SM answers the next data read with; the ops header pushes it */
-uint8_t nextValue = 0;
-
-/** \brief refill the read SM with the reg/status/data/pindirs word it answers reads from */
-static void updateTmsReadAhead(void)
+/** \brief publish the status and read-ahead bytes, for the paths that can afford a call */
+static void __attribute__((noinline)) __not_in_flash_func(updateTmsReadAhead)(void)
 {
   PICO9918_HOST_STATUS_VISIBLE();
+}
+
+/** \brief  a status read finished: apply the clear-on-read side effects and release /INT
+ *
+ * TRAP: noinline. Inlined, its registers are saved on every data read as well.
+ */
+static void __attribute__((noinline)) __not_in_flash_func(tmsStatusRead)(uint8_t status)
+{
+  pico9918_status_read_reconcile_impl(TMS_REGISTER(tms9918, 0x0F) & 0x0F, status);
+  updateTmsReadAhead();
 }
 
 /** \brief  a host read finished: advance the read-ahead on a data read, or apply the
@@ -48,17 +55,14 @@ static void __not_in_flash_func(tmsReadIrqHandler)(void)
 {
   uint32_t readVal = TMS_PIO->rxf[tmsReadSm];
 
-  if ((readVal & 0x01) == 0)
+  if (readVal & (1u << (GPIO_MODE - GPIO_CD7 + 8)))
   {
-    nextValue = pico9918_read_ahead_data_impl();
+    tmsStatusRead((uint8_t)readVal);
   }
   else
   {
-    readVal >>= (1 + 16);
-    pico9918_status_read_reconcile_impl(readVal >> 8, readVal);
+    pico9918_read_ahead_data_impl();
   }
-
-  updateTmsReadAhead();
 }
 
 /** \brief  a host write finished: MODE comes from the pin state latched at the /CSW
@@ -84,8 +88,7 @@ static void __not_in_flash_func(tmsWriteIrqHandler)(void)
   }
 #endif
 
-  nextValue = pico9918_read_data_no_inc_impl();
-  updateTmsReadAhead();
+  PICO9918_HOST_STATUS_VISIBLE();
 }
 
 /** \brief host reset: reset the VDP, reload the config and re-arm the bus from scratch */
@@ -105,7 +108,6 @@ static void __not_in_flash_func(gpioIrqHandler)(void)
   pio_sm_clear_fifos(TMS_PIO, tmsReadSm);
   pio_sm_clear_fifos(TMS_PIO, tmsWriteSm);
 
-  nextValue = 0;
   pico9918_frame_reset_int_impl(); // SR0 = 0, INT clear, doneInt = TRUE
   updateTmsReadAhead();
 
@@ -136,24 +138,32 @@ void __in_flash_func(tmsBusInit)(void)
   pio_sm_set_enabled(TMS_PIO, tmsWriteSm, true);
   pio_set_irq0_source_enabled(TMS_PIO, pis_sm0_rx_fifo_not_empty, true);
 
-  uint tmsReadProgram = pio_add_program(TMS_PIO, &tmsRead_program);
   for (uint i = 0; i < 8; ++i) pio_gpio_init(TMS_PIO, GPIO_CD7 + i);
 
+  uint tmsPresentProgram         = pio_add_program(TMS_PIO, &tmsPresent_program);
+  pio_sm_config presentPioConfig = tmsPresent_program_get_default_config(tmsPresentProgram);
+  sm_config_set_jmp_pin(&presentPioConfig, GPIO_MODE);
+
+  /* TRAP: tmsPresent shifts left, so the one bit it tests is in_base + 31 */
+  sm_config_set_in_pins(&presentPioConfig, GPIO_CSR + 1);
+  sm_config_set_out_pins(&presentPioConfig, GPIO_CD7, 8);
+  sm_config_set_out_shift(&presentPioConfig, false, false, 32);
+  sm_config_set_clkdiv(&presentPioConfig, (float)clock_get_hz(clk_sys) / TMS_PIO_HZ);
+  pio_sm_init(TMS_PIO, tmsPresentSm, tmsPresentProgram, &presentPioConfig);
+  pio_sm_put(TMS_PIO, tmsPresentSm, 0);
+  pio_sm_exec(TMS_PIO, tmsPresentSm, pio_encode_pull(false, true));
+  pio_sm_exec(TMS_PIO, tmsPresentSm, pio_encode_mov(pio_x, pio_osr));
+  pio_sm_set_enabled(TMS_PIO, tmsPresentSm, true);
+
+  uint tmsReadProgram         = pio_add_program(TMS_PIO, &tmsRead_program);
   pio_sm_config readPioConfig = tmsRead_program_get_default_config(tmsReadProgram);
   sm_config_set_jmp_pin(&readPioConfig, GPIO_CSR);
-  sm_config_set_in_pins(&readPioConfig, GPIO_MODE);
+  sm_config_set_in_pins(&readPioConfig, GPIO_CD7);
   sm_config_set_out_pins(&readPioConfig, GPIO_CD7, 8);
-  sm_config_set_in_shift(&readPioConfig, false, false, 32);
+  sm_config_set_in_shift(&readPioConfig, false, true, 24);
   sm_config_set_out_shift(&readPioConfig, true, false, 32);
   sm_config_set_clkdiv(&readPioConfig, (float)clock_get_hz(clk_sys) / TMS_PIO_HZ);
-  pio_sm_init(TMS_PIO, tmsReadSm, tmsReadProgram, &readPioConfig);
-
-  // TRAP: seeds x, but not via pio_set_y's shift-in loop, which leaves the value in
-  // the ISR with the counter full. tmsRead needs the ISR empty when it samples MODE.
-  pio_sm_put(TMS_PIO, tmsReadSm, 0x000000ff);
-  pio_sm_exec(TMS_PIO, tmsReadSm, pio_encode_pull(false, true));
-  pio_sm_exec(TMS_PIO, tmsReadSm, pio_encode_mov(pio_x, pio_osr));
-
+  pio_sm_init(TMS_PIO, tmsReadSm, tmsReadProgram + tmsRead_offset_start, &readPioConfig);
   pio_sm_set_enabled(TMS_PIO, tmsReadSm, true);
   pio_set_irq1_source_enabled(TMS_PIO, pis_sm1_rx_fifo_not_empty, true);
 
