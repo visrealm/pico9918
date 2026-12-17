@@ -630,7 +630,8 @@ static void PICO9918_IN_FLASH_FUNC(lineDots)(PICO9918_INST_ARG gpu_draw_t* g)
  * >04 FILL       +0 count  +2 polygons  +4 X table  +6 Y table  +8 flags, 0 for none
  *                +10 Y offset  +12 clip box  +20 logical op
  *                polygon: colour low nibble << 12 | colour high nibble << 4 | point count,
- *                face offset, the point offsets; convex
+ *                face offset, the point offsets; convex. In a 4-bit mode a nonzero high
+ *                nibble makes it a pixel checkerboard of the two nibbles
  * >05 CHAIN      a list of trigger, parameters pairs, ended by a 0 trigger
  * >06 POINTS     +0 count  +2 X table  +4 Y table  +6 colours, a byte a point, 0 for none
  *                +8 colour  +10 Y offset  +12 clip box  +20 logical op
@@ -912,7 +913,9 @@ PICO9918_INLINE_HOT void span(PICO9918_INST_ARG const gpu_draw_t* g, uint8_t fil
   }
   if (c->logop || x1 > c->xmask)
   {
-    for (uint32_t x = x0; x <= x1; ++x) gpuPset(PICO9918_INST g, x, y, c->color);
+    const uint32_t last = (1u << c->pshift) - 1, bpp = 8u >> c->pshift;
+    for (uint32_t x = x0; x <= x1; ++x)
+      gpuPset(PICO9918_INST g, x, y, (uint8_t)((fill >> ((last - (x & last)) * bpp)) & c->cmask));
     return;
   }
 
@@ -971,8 +974,16 @@ static void PICO9918_IN_FLASH_FUNC(fillPolygons)(PICO9918_INST_ARG uint32_t p)
     poly += 4 + 2 * count;
 
     if (!shown || count < 3) continue;
-    g.c.color          = (uint8_t)((head >> 12) | (head & 0xF0)) & g.c.cmask;
-    const uint8_t fill = fillByte(&g.c);
+    const uint8_t full = (uint8_t)((head >> 12) | (head & 0xF0));
+    g.c.color          = full & g.c.cmask;
+    uint8_t fill = fillByte(&g.c), odd = fill;
+
+    /* A 4-bit polygon with a high nibble is a checkerboard of its two nibbles */
+    if (g.c.pshift == 1 && (full >> 4))
+    {
+      fill = (uint8_t)((full << 4) | (full >> 4));
+      odd  = full;
+    }
 
     struct
     {
@@ -1043,7 +1054,7 @@ static void PICO9918_IN_FLASH_FUNC(fillPolygons)(PICO9918_INST_ARG uint32_t p)
       left  = (left < box[0]) ? box[0] : left;
       left  = (left < 0) ? 0 : left;
       right = (right > box[2]) ? box[2] : right;
-      if (left <= right) span(PICO9918_INST & g, fill, (uint32_t)left, (uint32_t)right, (uint32_t)(y + yoff));
+      if (left <= right) span(PICO9918_INST & g, ((y + yoff) & 1) ? odd : fill, (uint32_t)left, (uint32_t)right, (uint32_t)(y + yoff));
     }
   }
 }

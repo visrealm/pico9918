@@ -1147,7 +1147,8 @@ static void gpuFunctions(void)
   putWords(0x4900, rectY, 4);
   putWords(0x4100, fill, sizeof(fill) / 2);
   gpuCall(0x04, 0x4100);
-  check("FILL in G4 inside", 10 * 6, countColour(g4, 11, 10, 20, 15, 7));
+  check("FILL in G4 inside, the low nibble", 5 * 6, countColour(g4, 11, 10, 20, 15, 7));
+  check("and the high nibble, dithered", 5 * 6, countColour(g4, 11, 10, 20, 15, 0xA));
   check("FILL in G4 leaves the odd neighbours", 0, pixGet(g4, 10, 12) | pixGet(g4, 21, 12));
 
   static const int16_t solid[] = {(7 << 12) | 4, 0, 0, 2, 4, 6}, leftX[] = {-5, 4, 4, -5};
@@ -1160,6 +1161,17 @@ static void gpuFunctions(void)
   gpuCall(0x04, 0x4100);
   check("FILL past the left edge stops at it", 5 * 6, countColour(g4, 0, 10, 4, 15, 7));
   check("FILL past the left edge draws nothing else", 5 * 6, countColour(g4, 0, 0, 255, 127, 7));
+
+  wide[6]  = 0;
+  wide[10] = 2;
+  clearVram();
+  putWords(0x4700, polys, 6);
+  putWords(0x4800, oddX, 4);
+  putWords(0x4900, rectY, 4);
+  putWords(0x4100, wide, sizeof(wide) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL dithers by a logical op too, even row", 0x7A, (pixGet(g4, 12, 10) << 4) | pixGet(g4, 13, 10));
+  check("FILL dithers by a logical op too, odd row", 0xA7, (pixGet(g4, 12, 11) << 4) | pixGet(g4, 13, 11));
   setMode(g7);
 
   static const int16_t plot[] = {3, 0x4800, 0x4900, 0x4A00, 9, 0, 0, 0, 255, 191, 0};
