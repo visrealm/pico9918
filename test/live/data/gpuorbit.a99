@@ -1,0 +1,663 @@
+;
+; Project: pico9918
+;
+; ORBIT - a shaded planet and its moon over a starfield, on the V9938 GPU hybrid
+;
+; Copyright (c) 2026 Troy Schrapel
+;
+; This code is licensed under the MIT license
+;
+; https://github.com/visrealm/pico9918
+;
+; The V9938 shows G4 pages 2 and 3; the GPU clears the hidden one with HMMV, draws a frame
+; into it with two CHAINs of the GPU functions, and flips R#2 in the vertical blank.
+; test/live/orbit.py lays out the models, the tables and the parameter blocks below >4000, and
+; the stars, which only the GPU functions read, from >8000.
+;
+; Assembled with xdt99:  xas99.py -18 -b -R gpuorbit.a99 -o gpuorbit.bin
+;
+
+VDP_R2              EQU >6002
+SCANLINE            EQU >7000
+GPU_TRIGGER         EQU >8010
+GPU_BLOCK           EQU >8020
+
+FN_HMMV             EQU >C000
+FN_CHAIN            EQU >0500
+
+P_POLYS             EQU >0300
+M_POLYS             EQU >0A00
+P_SHADE             EQU >1300
+M_SHADE             EQU >16C0
+
+P_PROJ              EQU >2000
+P_NPROJ             EQU >2040
+P_FILL              EQU >20A0
+M_PROJ              EQU >2100
+M_NPROJ             EQU >2140
+M_FILL              EQU >21A0
+P_EDGE              EQU >20C0
+P_EDGE2             EQU >20E0
+M_EDGE              EQU >21C0
+M_EDGE2             EQU >21E0
+P_ALL               EQU >2400
+P_FRONT             EQU >2800
+P_SRC               EQU >2C00
+M_ALL               EQU >1800
+M_FRONT             EQU >1900
+M_SRC               EQU >1A00
+NO_EDGES            EQU >1B10
+STARS               EQU >2200
+S_PROJ              EQU >2240
+CHAIN_A             EQU >2300
+CHAIN_B             EQU >2340
+CHAIN_FIRST         EQU CHAIN_B + 4
+FN_FILL             EQU 4
+FN_EDGES            EQU >30
+
+PJ_MATRIX           EQU 10
+PJ_ROW_Z            EQU 22
+PJ_MOVE             EQU 28
+DR_Y_OFFSET         EQU 10
+
+FRAMES              EQU >3000           ; Frames to draw, then IDLE; 0 runs for ever
+SHOWN               EQU >3002
+PAGE                EQU >3004           ; The page being drawn
+ANGLE_A             EQU >3006
+ANGLE_B             EQU >3008
+ORBIT               EQU >300A
+SPIN_A              EQU >300C
+SPIN_B              EQU >300E
+ORBIT_SPEED         EQU >3010
+PLANET_TILT         EQU >3012
+P_COUNT             EQU >3014
+M_COUNT             EQU >3016
+P_PERIOD            EQU >301A           ; Frames between the planet's switches, filled and lines
+M_PERIOD            EQU >301C
+P_TICK              EQU >301E
+M_TICK              EQU >3020
+P_LINES             EQU >3022           ; >FFFF while drawn in lines
+M_LINES             EQU >3024
+P_EDGES             EQU >3026
+M_EDGES             EQU >3028
+CAM_YAW             EQU >302A
+CAM_PITCH           EQU >302C
+YAW_V               EQU >302E
+PITCH_V             EQU >3030
+JOY                 EQU >3032           ; The host's joystick: 1 left, 2 right, 4 up, 8 down
+VIEW                EQU >3040           ; Nine words, world to view
+OBJECT              EQU >3060           ; Nine words, the object being placed
+MOON_AT             EQU >3080           ; Three words, the moon about the planet
+SINE_TABLE          EQU >3100           ; 256 entries to the turn, Q14
+PALETTE             EQU >3310           ; 16 words, >0RGB
+PRAM                EQU >5000
+
+STACK_TOP           EQU >3EFE
+WORKSPACE           EQU >3F00
+
+PLANET_Z            EQU 3200
+ORBIT_R             EQU 1500
+ORBIT_Y             EQU 420
+LIGHT_X             EQU -7373           ; Towards the light, Q14: up, left and in front
+LIGHT_Y             EQU -9011
+LIGHT_Z             EQU -11469
+TOP_SPEED           EQU >0140
+STEP                EQU >0008
+
+    AORG    >6000
+
+; =============================================================================
+; Main - a frame a vertical blank
+; =============================================================================
+Main:
+    LWPI    WORKSPACE
+    LI      R0, PALETTE
+    LI      R1, PRAM
+    LI      R2, 16
+!colour:
+    MOV     *R0+, *R1+
+    DEC     R2
+    JNE     -!colour
+    LI      R15, STACK_TOP
+    CLR     @SHOWN
+Frame:
+    CALL    @ClearPage
+    CALL    @Animate
+    LI      R0, CHAIN_A
+    CALL    @RunChain
+
+    LI      R0, 11
+    LI      R1, P_SHADE
+    LI      R2, P_POLYS
+    MOV     @P_COUNT, R3
+    LI      R4, 10
+    LI      R5, 7
+    LI      R6, 4
+    LI      R7, 3
+    CALL    @Shade
+
+    LI      R0, 12
+    LI      R1, M_SHADE
+    LI      R2, M_POLYS
+    MOV     @M_COUNT, R3
+    LI      R4, 14
+    LI      R5, 3
+    LI      R6, 12
+    LI      R7, 5
+    CALL    @Shade
+
+    LI      R1, P_SRC
+    LI      R2, P_ALL
+    LI      R3, P_FRONT
+    MOV     @P_EDGES, R4
+    CALL    @Recolour
+    LI      R1, M_SRC
+    LI      R2, M_ALL
+    LI      R3, M_FRONT
+    MOV     @M_EDGES, R4
+    CALL    @Recolour
+
+    CALL    @SetPage
+    LI      R0, CHAIN_B
+    CALL    @RunChain
+    CALL    @Flip
+
+    INC     @SHOWN
+    MOV     @FRAMES, R0
+    JEQ     Frame
+    C       @SHOWN, R0
+    JNE     Frame
+    IDLE
+
+; =============================================================================
+; ClearPage - the page being drawn, 192 rows of colour 0
+; =============================================================================
+ClearPage:
+    CLR     @GPU_BLOCK + 4
+    MOV     @PAGE, R0
+    SWPB    R0
+    MOV     R0, @GPU_BLOCK + 6          ; DY: the page, 256 lines each
+    CLR     @GPU_BLOCK + 8
+    LI      R0, 192
+    MOV     R0, @GPU_BLOCK + 10
+    CLR     @GPU_BLOCK + 12
+    LI      R0, FN_HMMV
+    MOVB    R0, @GPU_TRIGGER
+    RET
+
+; =============================================================================
+; RunChain - one CHAIN
+; Input: R0 = the list
+; =============================================================================
+RunChain:
+    MOV     R0, @GPU_BLOCK
+    LI      R0, FN_CHAIN
+    MOVB    R0, @GPU_TRIGGER
+    RET
+
+; =============================================================================
+; Animate - both matrices, their light rows, the moon's place and the draw order
+; =============================================================================
+Animate:
+    CALL    @Camera
+    A       @SPIN_A, @ANGLE_A
+    A       @SPIN_B, @ANGLE_B
+    A       @ORBIT_SPEED, @ORBIT
+
+    MOV     @ANGLE_A, R0
+    MOV     @PLANET_TILT, R1
+    LI      R4, P_PROJ + PJ_MATRIX
+    LI      R5, P_NPROJ + PJ_ROW_Z
+    CALL    @Place
+
+    MOV     @ANGLE_B, R0
+    MOV     @ANGLE_A, R1
+    LI      R4, M_PROJ + PJ_MATRIX
+    LI      R5, M_NPROJ + PJ_ROW_Z
+    CALL    @Place
+
+    MOV     @ORBIT, R0
+    CALL    @SinCos
+    LI      R3, MOON_AT
+    MOV     R9, R0
+    LI      R1, ORBIT_R
+    CALL    @MulQ14
+    MOV     R0, *R3+
+    MOV     R8, R0
+    LI      R1, ORBIT_Y
+    CALL    @MulQ14
+    MOV     R0, *R3+
+    MOV     R8, R0
+    LI      R1, ORBIT_R
+    CALL    @MulQ14
+    MOV     R0, *R3
+    LI      R3, VIEW
+    LI      R5, MOON_AT
+    LI      R4, M_PROJ + PJ_MOVE
+    CALL    @Rotate
+    MOV     @M_PROJ + PJ_MOVE + 4, R8   ; The moon's depth about the planet's
+    MOV     R8, R0
+    AI      R0, PLANET_Z
+    MOV     R0, @M_PROJ + PJ_MOVE + 4
+
+    MOV     @P_PERIOD, R4               ; 0: the host picks filled or lines
+    JEQ     +!planet
+    INC     @P_TICK
+    C       @P_TICK, @P_PERIOD
+    JNE     +!planet
+    CLR     @P_TICK
+    INV     @P_LINES
+!planet:
+    MOV     @M_PERIOD, R4
+    JEQ     +!moon
+    INC     @M_TICK
+    C       @M_TICK, @M_PERIOD
+    JNE     +!moon
+    CLR     @M_TICK
+    INV     @M_LINES
+!moon:
+    LI      R0, FN_FILL
+    LI      R1, P_FILL
+    LI      R2, FN_EDGES
+    LI      R3, NO_EDGES
+    MOV     @P_LINES, R4
+    JEQ     +!planet
+    LI      R0, FN_EDGES
+    LI      R1, P_EDGE
+    LI      R3, P_EDGE2
+!planet:
+    LI      R5, FN_FILL
+    LI      R6, M_FILL
+    LI      R7, FN_EDGES
+    LI      R10, NO_EDGES
+    MOV     @M_LINES, R4
+    JEQ     +!moon
+    LI      R5, FN_EDGES
+    LI      R6, M_EDGE
+    LI      R10, M_EDGE2
+!moon:
+    LI      R4, CHAIN_FIRST
+    MOV     R8, R8                      ; Behind the planet: the moon goes first
+    JLT     +!front
+    MOV     R5, *R4+
+    MOV     R6, *R4+
+    MOV     R7, *R4+
+    MOV     R10, *R4+
+!front:
+    MOV     R0, *R4+
+    MOV     R1, *R4+
+    MOV     R2, *R4+
+    MOV     R3, *R4+
+    MOV     R8, R8
+    JLT     +!last
+    RET
+!last:
+    MOV     R5, *R4+
+    MOV     R6, *R4+
+    MOV     R7, *R4+
+    MOV     R10, *R4
+    RET
+
+; =============================================================================
+; Recolour - each edge the colour of the brighter face beside it, in both its lists
+; Input: R1 = the faces' polygons, two a edge, R2 = every edge, R3 = the front edges, R4 = count
+; Modifies: R1-R6
+; =============================================================================
+Recolour:
+    MOV     *R1+, R5
+    MOV     *R5, R5
+    MOV     *R1+, R6
+    MOV     *R6, R6
+    ANDI    R5, >F000
+    ANDI    R6, >F000
+    C       R5, R6
+    JHE     +!keep
+    MOV     R6, R5
+!keep:
+    MOV     *R2, R6
+    ANDI    R6, >0FFF
+    SOC     R5, R6
+    MOV     R6, *R2
+    MOV     R6, *R3
+    AI      R2, 8
+    AI      R3, 8
+    DEC     R4
+    JNE     Recolour
+    RET
+
+; =============================================================================
+; Camera - the joystick eases the camera's turn and tilt; the stars see only the camera
+; =============================================================================
+Camera:
+    MOV     @JOY, R3
+    CLR     R0
+    MOV     R3, R4
+    ANDI    R4, 1
+    JEQ     +!right
+    LI      R0, -TOP_SPEED
+!right:
+    MOV     R3, R4
+    ANDI    R4, 2
+    JEQ     +!yaw
+    LI      R0, TOP_SPEED
+!yaw:
+    LI      R1, YAW_V
+    CALL    @Ease
+    CLR     R0
+    MOV     R3, R4
+    ANDI    R4, 4
+    JEQ     +!down
+    LI      R0, TOP_SPEED
+!down:
+    MOV     R3, R4
+    ANDI    R4, 8
+    JEQ     +!pitch
+    LI      R0, -TOP_SPEED
+!pitch:
+    LI      R1, PITCH_V
+    CALL    @Ease
+
+    A       @YAW_V, @CAM_YAW
+    A       @PITCH_V, @CAM_PITCH
+
+    MOV     @CAM_YAW, R0
+    MOV     @CAM_PITCH, R1
+    LI      R3, VIEW
+    CALL    @BuildMatrix
+    LI      R3, VIEW
+    LI      R4, S_PROJ + PJ_MATRIX
+    LI      R6, 9
+!copy:
+    MOV     *R3+, *R4+
+    DEC     R6
+    JNE     -!copy
+    RET
+
+; =============================================================================
+; Ease - a speed one step towards its target
+; Input: R0 = the target, R1 = the speed
+; Modifies: R2
+; =============================================================================
+Ease:
+    MOV     *R1, R2
+    C       R2, R0
+    JEQ     +!done
+    JLT     +!faster
+    AI      R2, -STEP
+    C       R2, R0
+    JGT     +!store
+    MOV     R0, R2
+    JMP     +!store
+!faster:
+    AI      R2, STEP
+    C       R2, R0
+    JLT     +!store
+    MOV     R0, R2
+!store:
+    MOV     R2, *R1
+!done:
+    RET
+
+; =============================================================================
+; Place - an object's turn and tilt: its light row in the world, its matrix through the camera
+; Input: R0 = turn, R1 = tilt, R4 = PROJECT's matrix, R5 = the light row
+; Modifies: R0-R10
+; =============================================================================
+Place:
+    MOV     R5, *R15                    ; TRAP: CALL stores at R15 then decrements
+    DECT    R15
+    LI      R3, OBJECT
+    CALL    @BuildMatrix
+    INCT    R15
+    MOV     *R15, R5
+    LI      R3, OBJECT
+    CALL    @LightRow
+    LI      R3, VIEW
+    LI      R5, OBJECT
+    LI      R6, 3
+!row:
+    LI      R7, 3
+!column:
+    MOV     *R3, R0
+    MOV     *R5, R1
+    CALL    @MulQ14
+    MOV     R0, R10
+    MOV     @2(R3), R0
+    MOV     @6(R5), R1
+    CALL    @MulQ14
+    A       R0, R10
+    MOV     @4(R3), R0
+    MOV     @12(R5), R1
+    CALL    @MulQ14
+    A       R0, R10
+    MOV     R10, *R4+
+    INCT    R5
+    DEC     R7
+    JNE     -!column
+    AI      R5, -6
+    AI      R3, 6
+    DEC     R6
+    JNE     -!row
+    RET
+
+; =============================================================================
+; Rotate - a vector through a matrix
+; Input: R3 = the matrix, R5 = the vector, R4 = three words out
+; Modifies: R0-R4, R6, R10
+; =============================================================================
+Rotate:
+    LI      R6, 3
+!row:
+    MOV     *R3+, R0
+    MOV     *R5, R1
+    CALL    @MulQ14
+    MOV     R0, R10
+    MOV     *R3+, R0
+    MOV     @2(R5), R1
+    CALL    @MulQ14
+    A       R0, R10
+    MOV     *R3+, R0
+    MOV     @4(R5), R1
+    CALL    @MulQ14
+    A       R0, R10
+    MOV     R10, *R4+
+    DEC     R6
+    JNE     -!row
+    RET
+
+; =============================================================================
+; BuildMatrix - a turn about Y, then a tilt about X, Q14
+; Input: R0 = turn, R1 = tilt, R3 = nine words out
+; Modifies: R0-R2, R5-R9
+; =============================================================================
+BuildMatrix:
+    MOV     R1, R5
+    CALL    @SinCos
+    MOV     R8, R6                      ; R6 sin turn, R7 cos turn
+    MOV     R9, R7
+    MOV     R5, R0
+    CALL    @SinCos                     ; R8 sin tilt, R9 cos tilt
+
+    MOV     R7, *R3                     ; cos a, 0, sin a
+    CLR     @2(R3)
+    MOV     R6, @4(R3)
+
+    MOV     R8, R0                      ; sin b sin a, cos b, -sin b cos a
+    MOV     R6, R1
+    CALL    @MulQ14
+    MOV     R0, @6(R3)
+    MOV     R9, @8(R3)
+    MOV     R8, R0
+    MOV     R7, R1
+    CALL    @MulQ14
+    NEG     R0
+    MOV     R0, @10(R3)
+
+    MOV     R9, R0                      ; -cos b sin a, sin b, cos b cos a
+    MOV     R6, R1
+    CALL    @MulQ14
+    NEG     R0
+    MOV     R0, @12(R3)
+    MOV     R8, @14(R3)
+    MOV     R9, R0
+    MOV     R7, R1
+    CALL    @MulQ14
+    MOV     R0, @16(R3)
+    RET
+
+; =============================================================================
+; LightRow - the light through a matrix: PROJECT's Z out is then each normal's light
+; Input: R3 = the matrix, R5 = three words out
+; Modifies: R0-R3, R5-R7
+; =============================================================================
+LightRow:
+    LI      R6, 3
+!column:
+    MOV     *R3, R0
+    LI      R1, LIGHT_X
+    CALL    @MulQ14
+    MOV     R0, R7
+    MOV     @6(R3), R0
+    LI      R1, LIGHT_Y
+    CALL    @MulQ14
+    A       R0, R7
+    MOV     @12(R3), R0
+    LI      R1, LIGHT_Z
+    CALL    @MulQ14
+    A       R0, R7
+    MOV     R7, *R5+
+    INCT    R3
+    DEC     R6
+    JNE     -!column
+    RET
+
+; =============================================================================
+; Shade - each polygon's colour from its light
+; Input: R0 = shift, R1 = lights, R2 = polygons, R3 = count, R4 = polygon size,
+;        R5 = the brightest step, R6 = the darkest colour, R7 = points a polygon
+; Modifies: R1-R3, R8
+; =============================================================================
+Shade:
+    MOV     *R1+, R8
+    JGT     +!lit
+    CLR     R8
+!lit:
+    SRA     R8, 0
+    C       R8, R5
+    JLE     +!step
+    MOV     R5, R8
+!step:
+    A       R6, R8
+    SLA     R8, 12
+    SOC     R7, R8
+    MOV     R8, *R2
+    A       R4, R2
+    DEC     R3
+    JNE     Shade
+    RET
+
+; =============================================================================
+; SetPage - draw onto the hidden page
+; =============================================================================
+SetPage:
+    MOV     @PAGE, R0
+    SWPB    R0
+    MOV     R0, @P_FILL + DR_Y_OFFSET
+    MOV     R0, @M_FILL + DR_Y_OFFSET
+    MOV     R0, @P_EDGE + DR_Y_OFFSET
+    MOV     R0, @M_EDGE + DR_Y_OFFSET
+    MOV     R0, @P_EDGE2 + DR_Y_OFFSET
+    MOV     R0, @M_EDGE2 + DR_Y_OFFSET
+    MOV     R0, @STARS + DR_Y_OFFSET
+    RET
+
+; =============================================================================
+; Flip - show the page just drawn on the way into the vertical blank
+; Out of the blank first: a frame drawn inside one blank must not flip twice in it.
+; =============================================================================
+Flip:
+    CLR     R0
+!out:
+    MOVB    @SCANLINE, R0
+    CI      R0, >C000
+    JHE     -!out
+!in:
+    MOVB    @SCANLINE, R0
+    CI      R0, >C000
+    JL      -!in
+    MOV     @PAGE, R0
+    SLA     R0, 5
+    ORI     R0, >1F
+    SWPB    R0
+    MOVB    R0, @VDP_R2
+    LI      R0, 1
+    XOR     @PAGE, R0
+    MOV     R0, @PAGE
+    RET
+
+; =============================================================================
+; SinCos - a byte angle's sine and cosine
+; Input: R0 = angle, its high byte
+; Output: R8 = sine, R9 = cosine, Q14
+; Modifies: R10, R12-R14
+; =============================================================================
+SinCos:
+    MOV     R0, R10
+    AI      R10, >4000
+    CALL    @Sine
+    MOV     R8, R9
+    MOV     R0, R10
+    CALL    @Sine
+    RET
+
+; =============================================================================
+; Sine - the table interpolated by the angle's low byte
+; Input: R10 = angle
+; Output: R8, Q14
+; Modifies: R12-R14
+; =============================================================================
+Sine:
+    MOV     R10, R12
+    SRL     R12, 8
+    SLA     R12, 1
+    MOV     @SINE_TABLE(R12), R8
+    MOV     @SINE_TABLE + 2(R12), R13   ; The table runs to 257 entries
+    S       R8, R13
+    MOV     R13, R14
+    ABS     R13
+    MOV     R10, R12
+    ANDI    R12, >00FF
+    MPY     R13, R12
+    SRL     R13, 8
+    SWPB    R12
+    ANDI    R12, >FF00
+    SOC     R12, R13
+    MOV     R14, R14
+    JLT     +!negative
+    A       R13, R8
+    RET
+!negative:
+    S       R13, R8
+    RET
+
+; =============================================================================
+; MulQ14 - R0 = (R0 * R1) >> 14, signed
+; Modifies: R1, R2
+; =============================================================================
+MulQ14:
+    MOV     R0, R2
+    XOR     R1, R2
+    ABS     R0
+    ABS     R1
+    MPY     R1, R0
+    SLA     R0, 2
+    SRL     R1, 14
+    SOC     R1, R0
+    MOV     R2, R2
+    JLT     +!negative
+    RET
+!negative:
+    NEG     R0
+    RET
+
+    END

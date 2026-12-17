@@ -35,6 +35,10 @@ firmware image carries both.
 * An F18A mode setting. Block refuses the F18A unlock, so software that switches to
   F18A features whenever it finds them shows its standard mode. The configurator still reaches the
   board by writing `0x99` to R57 before the unlock; configurators older than v2.0.0 cannot.
+* A V9938 + GPU hybrid: `0x98` written to R57 before the unlock keeps the V9938 and adds the F18A's
+  GPU, which drives the command engine at once and has drawing functions for 3D: projection,
+  back-face flags, clipped edge lists, filled polygons, points, and a chain that runs a frame from
+  one trigger. See [docs/V9938-GPU.md](docs/V9938-GPU.md).
 
 ### Known limitations
 

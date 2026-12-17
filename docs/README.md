@@ -7,6 +7,7 @@
 * [FFC Connector](#ffc-connector)
 * [CPU and GRM Jumpers](#cpu-and-grm-jumper)
 * [MDE1 Pin](#mde1-pin)
+* [V9938 + GPU hybrid](V9938-GPU.md): programming the GPU alongside the V9938
 
 ---
 

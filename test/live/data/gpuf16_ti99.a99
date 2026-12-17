@@ -1,0 +1,76 @@
+*
+* pico9918 - PICO9938 GPU DEMO: a TI-99/4A cartridge that loads gpuship.bin and the F16 into VRAM,
+* enters the V9938 hybrid and starts the GPU, which then turns the F16 on its own.
+*
+* Needs a PICO9918 on the V9938 base with F18A mode allowed.
+*
+* Banked, 8KB a bank, selected by a write to >6000 + 2 * bank. Every bank starts with this
+* same code, so switching banks under it is safe; ti99f16.py appends each bank's pieces after
+* PIECES: words R#14, address | >4000, count, then the bytes, padded even. >FFFF ends a bank,
+* >FFFE the last.
+*
+* Assembled with xdt99:  xas99.py -b -R -a '>6000' gpuf16_ti99.a99 -o gpuf16_ti99.bin
+*
+VDPWD  EQU  >8C00
+VDPWA  EQU  >8C02
+*
+       AORG >6000
+       BYTE >AA,1,0,0
+       DATA 0,PROG,0,0
+PROG   DATA 0,START
+       BYTE 17
+       TEXT 'PICO9938 GPU DEMO'
+       EVEN
+*
+START  LIMI 0
+       LWPI >8300
+       LI   R1,REGS
+REGLP  MOV  *R1+,R0
+       JEQ  LOAD
+       BL   @VWTR
+       JMP  REGLP
+LOAD   CLR  R12
+BANK   MOV  R12,R1
+       SLA  R1,1
+       MOV  R0,@>6000(R1)
+       LI   R2,PIECES
+PIECE  MOV  *R2+,R0
+       CI   R0,>FFFE
+       JEQ  GO
+       CI   R0,>FFFF
+       JEQ  NEXTB
+       ORI  R0,>8E00
+       BL   @VWTR
+       MOV  *R2+,R0
+       SWPB R0
+       MOVB R0,@VDPWA
+       SWPB R0
+       MOVB R0,@VDPWA
+       MOV  *R2+,R5
+COPY   MOVB *R2+,@VDPWD
+       DEC  R5
+       JNE  COPY
+       INC  R2
+       ANDI R2,>FFFE
+       JMP  PIECE
+NEXTB  INC  R12
+       JMP  BANK
+GO     LI   R1,RUN
+RUNLP  MOV  *R1+,R0
+       JEQ  HOLD
+       BL   @VWTR
+       JMP  RUNLP
+HOLD   JMP  HOLD
+*
+* R0 = >80 | register, then value
+VWTR   SWPB R0
+       MOVB R0,@VDPWA
+       SWPB R0
+       MOVB R0,@VDPWA
+       RT
+*
+REGS   DATA >B998,>B91C,>B91C,>B800,>B900,>8100,>8006,>825F,>8700,>880A,>8900,>9700,0
+RUN    DATA >B998,>B91C,>B91C,>8140,>B660,>B700,0
+*
+       AORG >6100
+PIECES END

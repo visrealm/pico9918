@@ -1,0 +1,374 @@
+;
+; Project: pico9918
+;
+; F16 - a filled, lit, rotating jet with its faces depth sorted, on the V9938 GPU hybrid
+;
+; Copyright (c) 2026 Troy Schrapel
+;
+; This code is licensed under the MIT license
+;
+; https://github.com/visrealm/pico9918
+;
+; The V9938 shows G4 pages 2 and 3. Each frame the GPU clears the hidden page, projects, lights
+; and culls the jet's faces with one CHAIN, drops each visible face into a depth bucket, copies
+; them far to near into one FILL list with their shades, fills it and flips R#2 in the vertical
+; blank. test/live/f16.py lays out the model and the tables.
+;
+; Assembled with xdt99:  xas99.py -18 -b -R gpuf16.a99 -o gpuf16.bin
+;
+
+VDP_R2              EQU >6002
+SCANLINE            EQU >7000
+GPU_TRIGGER         EQU >8010
+GPU_BLOCK           EQU >8020
+
+FN_HMMV             EQU >C000
+FN_CHAIN            EQU >0500
+FN_FILL             EQU >0400
+
+ZOUT                EQU >0AC0
+FLAGS               EQU >1010
+SHADE               EQU >12D0
+NEXT                EQU >1DB0           ; The next face in its bucket, >FFFF for none
+HEADS               EQU >2320           ; Each bucket's first face, far buckets last
+OUT                 EQU >2420           ; The sorted FILL list
+FSRC                EQU >C000           ; Twelve bytes a face: base << 8 | shades, flag, 4 points
+VPROJ               EQU >E100
+NPROJ               EQU >E140
+CHAIN_A             EQU >E1A0
+FILLB               EQU >E1C0
+
+FRAMES              EQU >F000           ; Frames to draw, then IDLE; 0 runs for ever
+SHOWN               EQU >F002
+PAGE                EQU >F004           ; The page being drawn
+TURN                EQU >F006
+PHASE               EQU >F008
+FACE_COUNT          EQU >F00A
+SINE_TABLE          EQU >F100           ; 256 entries to the turn, Q14
+
+STACK_TOP           EQU >FEFE
+WORKSPACE           EQU >FF00
+
+PJ_MATRIX           EQU 10
+PJ_ROW_Z            EQU 22
+DR_Y_OFFSET         EQU 10
+
+BUCKETS             EQU 128
+KEY_BASE            EQU 5760            ; Four Zs of the nearest point the jet can have
+KEY_SHIFT           EQU 6
+SPIN                EQU >0100
+TILT_SPEED          EQU >00A0
+TILT                EQU >1800
+LIGHT_X             EQU 12288           ; Towards the light, Q14: up, right and in front
+LIGHT_Y             EQU -9011
+LIGHT_Z             EQU -5734
+
+    AORG    >6000
+
+; =============================================================================
+; Main - a frame a vertical blank
+; =============================================================================
+Main:
+    LWPI    WORKSPACE
+    LI      R15, STACK_TOP
+    CLR     @SHOWN
+Frame:
+    CALL    @ClearPage
+    CALL    @Pose
+    LI      R0, CHAIN_A
+    MOV     R0, @GPU_BLOCK
+    LI      R0, FN_CHAIN
+    MOVB    R0, @GPU_TRIGGER
+    CALL    @Sort
+    CALL    @Emit
+    MOV     @PAGE, R0
+    SWPB    R0
+    MOV     R0, @FILLB + DR_Y_OFFSET
+    LI      R0, FILLB
+    MOV     R0, @GPU_BLOCK
+    LI      R0, FN_FILL
+    MOVB    R0, @GPU_TRIGGER
+    CALL    @Flip
+
+    INC     @SHOWN
+    MOV     @FRAMES, R0
+    JEQ     Frame
+    C       @SHOWN, R0
+    JNE     Frame
+    IDLE
+
+; =============================================================================
+; ClearPage - the page being drawn, 192 rows of colour 0
+; =============================================================================
+ClearPage:
+    CLR     @GPU_BLOCK + 4
+    MOV     @PAGE, R0
+    SWPB    R0
+    MOV     R0, @GPU_BLOCK + 6          ; DY: the page, 256 lines each
+    CLR     @GPU_BLOCK + 8
+    LI      R0, 192
+    MOV     R0, @GPU_BLOCK + 10
+    CLR     @GPU_BLOCK + 12
+    LI      R0, FN_HMMV
+    MOVB    R0, @GPU_TRIGGER
+    RET
+
+; =============================================================================
+; Pose - the turn and the rocking tilt as the matrix, and the light through it
+; =============================================================================
+Pose:
+    LI      R0, SPIN
+    A       R0, @TURN
+    LI      R0, TILT_SPEED
+    A       R0, @PHASE
+    MOV     @PHASE, R0
+    CALL    @SinCos
+    MOV     R8, R0
+    LI      R1, TILT
+    CALL    @MulQ14
+    MOV     R0, R1
+    MOV     @TURN, R0
+    LI      R3, VPROJ + PJ_MATRIX
+    CALL    @BuildMatrix
+    LI      R3, VPROJ + PJ_MATRIX
+    LI      R5, NPROJ + PJ_ROW_Z
+    CALL    @LightRow
+    RET
+
+; =============================================================================
+; Sort - each visible face to the head of its depth bucket, keyed by its four points' Z
+; =============================================================================
+Sort:
+    LI      R2, HEADS
+    LI      R3, BUCKETS
+!empty:
+    SETO    *R2+
+    DEC     R3
+    JNE     -!empty
+
+    CLR     R12                         ; The face, as a word offset
+    LI      R13, FSRC
+    MOV     @FACE_COUNT, R14
+!face:
+    MOV     R12, R1
+    SRL     R1, 1
+    MOVB    @FLAGS(R1), R0
+    JEQ     +!skip
+    MOV     @4(R13), R1
+    MOV     @ZOUT(R1), R0
+    MOV     @6(R13), R1
+    A       @ZOUT(R1), R0
+    MOV     @8(R13), R1
+    A       @ZOUT(R1), R0
+    MOV     @10(R13), R1
+    A       @ZOUT(R1), R0
+    AI      R0, -KEY_BASE
+    JGT     +!far
+    CLR     R0
+!far:
+    SRA     R0, KEY_SHIFT
+    CI      R0, BUCKETS - 1
+    JLE     +!key
+    LI      R0, BUCKETS - 1
+!key:
+    MOV     R0, R2
+    SLA     R2, 1
+    MOV     @HEADS(R2), @NEXT(R12)
+    MOV     R12, @HEADS(R2)
+!skip:
+    INCT    R12
+    AI      R13, 12
+    DEC     R14
+    JNE     -!face
+    RET
+
+; =============================================================================
+; Emit - the buckets far to near into the FILL list, each face's colour from its light
+; =============================================================================
+Emit:
+    LI      R3, OUT
+    CLR     R4
+    LI      R2, BUCKETS * 2 - 2
+!bucket:
+    MOV     @HEADS(R2), R12
+!node:
+    CI      R12, >FFFF
+    JEQ     +!drained
+    MOV     R12, R13                    ; FSRC + 6 * R12
+    SLA     R13, 1
+    A       R12, R13
+    SLA     R13, 1
+    AI      R13, FSRC
+
+    MOV     @SHADE(R12), R8             ; The light from -1 to 1 across the face's shades
+    CI      R8, 16384
+    JLT     +!below                     ; TRAP: JLE compares unsigned
+    LI      R8, 16384
+!below:
+    CI      R8, -16384
+    JGT     +!above
+    LI      R8, -16384
+!above:
+    AI      R8, 16384
+    MOV     *R13, R6
+    ANDI    R6, >00FF
+    MPY     R8, R6
+    SLA     R6, 1
+    SRL     R7, 15
+    SOC     R7, R6
+    MOV     *R13, R7
+    ANDI    R7, >00FF
+    DEC     R7
+    C       R6, R7
+    JLE     +!shade
+    MOV     R7, R6
+!shade:
+    MOV     *R13, R5
+    SRL     R5, 8
+    A       R5, R6
+    SLA     R6, 12
+    ORI     R6, 4
+    MOV     R6, *R3+
+    MOV     @2(R13), *R3+
+    MOV     @4(R13), *R3+
+    MOV     @6(R13), *R3+
+    MOV     @8(R13), *R3+
+    MOV     @10(R13), *R3+
+    INC     R4
+    MOV     @NEXT(R12), R12
+    JMP     -!node
+!drained:
+    DECT    R2
+    JLT     +!done
+    JMP     -!bucket
+!done:
+    MOV     R4, @FILLB
+    RET
+
+; =============================================================================
+; BuildMatrix - a turn about Y, then a tilt about X, Q14
+; Input: R0 = turn, R1 = tilt, R3 = nine words out
+; Modifies: R0-R2, R5-R10
+; =============================================================================
+BuildMatrix:
+    MOV     R1, R5
+    CALL    @SinCos
+    MOV     R8, R6                      ; R6 sin turn, R7 cos turn
+    MOV     R9, R7
+    MOV     R5, R0
+    CALL    @SinCos                     ; R8 sin tilt, R9 cos tilt
+
+    MOV     R7, *R3                     ; cos a, 0, sin a
+    CLR     @2(R3)
+    MOV     R6, @4(R3)
+
+    MOV     R8, R0                      ; sin b sin a, cos b, -sin b cos a
+    MOV     R6, R1
+    CALL    @MulQ14
+    MOV     R0, @6(R3)
+    MOV     R9, @8(R3)
+    MOV     R8, R0
+    MOV     R7, R1
+    CALL    @MulQ14
+    NEG     R0
+    MOV     R0, @10(R3)
+
+    MOV     R9, R0                      ; -cos b sin a, sin b, cos b cos a
+    MOV     R6, R1
+    CALL    @MulQ14
+    NEG     R0
+    MOV     R0, @12(R3)
+    MOV     R8, @14(R3)
+    MOV     R9, R0
+    MOV     R7, R1
+    CALL    @MulQ14
+    MOV     R0, @16(R3)
+    RET
+
+; =============================================================================
+; LightRow - the light through a matrix: PROJECT's Z out is then each normal's light
+; Input: R3 = the matrix, R5 = three words out
+; Modifies: R0-R3, R5-R7
+; =============================================================================
+LightRow:
+    LI      R6, 3
+!column:
+    MOV     *R3, R0
+    LI      R1, LIGHT_X
+    CALL    @MulQ14
+    MOV     R0, R7
+    MOV     @6(R3), R0
+    LI      R1, LIGHT_Y
+    CALL    @MulQ14
+    A       R0, R7
+    MOV     @12(R3), R0
+    LI      R1, LIGHT_Z
+    CALL    @MulQ14
+    A       R0, R7
+    MOV     R7, *R5+
+    INCT    R3
+    DEC     R6
+    JNE     -!column
+    RET
+
+; =============================================================================
+; Flip - show the page just drawn on the way into the vertical blank
+; Out of the blank first: a frame drawn inside one blank must not flip twice in it.
+; =============================================================================
+Flip:
+    CLR     R0
+!out:
+    MOVB    @SCANLINE, R0
+    CI      R0, >C000
+    JHE     -!out
+!in:
+    MOVB    @SCANLINE, R0
+    CI      R0, >C000
+    JL      -!in
+    MOV     @PAGE, R0
+    SLA     R0, 5
+    ORI     R0, >1F
+    SWPB    R0
+    MOVB    R0, @VDP_R2
+    LI      R0, 1
+    XOR     @PAGE, R0
+    MOV     R0, @PAGE
+    RET
+
+; =============================================================================
+; SinCos - a byte angle's sine and cosine
+; Input: R0 = angle, its high byte
+; Output: R8 = sine, R9 = cosine, Q14
+; Modifies: R10
+; =============================================================================
+SinCos:
+    MOV     R0, R10
+    SRL     R10, 8
+    SLA     R10, 1
+    MOV     @SINE_TABLE(R10), R8
+    AI      R10, 128
+    ANDI    R10, >01FE
+    MOV     @SINE_TABLE(R10), R9
+    RET
+
+; =============================================================================
+; MulQ14 - R0 = (R0 * R1) >> 14, signed
+; Modifies: R1, R2
+; =============================================================================
+MulQ14:
+    MOV     R0, R2
+    XOR     R1, R2
+    ABS     R0
+    ABS     R1
+    MPY     R1, R0
+    SLA     R0, 2
+    SRL     R1, 14
+    SOC     R1, R0
+    MOV     R2, R2
+    JLT     +!negative
+    RET
+!negative:
+    NEG     R0
+    RET
+
+    END

@@ -1,0 +1,251 @@
+*
+* pico9918 - a wireframe model turning in G4, drawn by the GPU through the V9938 command engine.
+*
+* Runs in the V9938 hybrid: the V9938 shows G4, and the GPU rotates the model, culls the
+* faces turned away, and draws the remaining edges with EDGES3 through the command block at
+* >8020, triggered at >8010. Every command is done by the time the trigger store returns,
+* so nothing here waits on CE.
+*
+* Two G4 pages, PAGE0 and the one after it: one is shown while the other is cleared with
+* HMMV and drawn, and R#2 swaps them on the edge into the vertical blank. The host puts them
+* in VRAM's upper 64KB, which only the command engine has to reach, leaving the GPU's whole
+* window for the model.
+*
+* The host lays out the header at >E000 and the model from >0000 (test/live/v9938.py,
+* gpu_ship). Code sits at >6000, where the GPU only fetches: its data accesses there reach
+* the register window.
+*
+* Fixed point: the sine table is Q14, vertices are Q4 pixels.
+*
+* Assembled with xdt99:  xas99.py -b -R -a '>6000' gpuship.a99 -o gpuship.bin
+*
+       AORG >6000
+*
+VDPR2  EQU  >6002
+SCANLN EQU  >7000                 the row being scanned out
+TRIG   EQU  >8010
+BLK    EQU  >8020                 SX, SY, DX, DY, NX, NY as words, then CLR and ARG
+*
+FRAMES EQU  >E000                 frames to draw, then IDLE; 0 is 65536
+NVERT  EQU  >E002
+NFACE  EQU  >E004                 0 draws every edge: FLAGS+0 stays >FF and each edge names it
+NEDGE  EQU  >E006
+SPIN   EQU  >E008                 angle step a frame
+SINB   EQU  >E00A                 the fixed tilt about X
+COSB   EQU  >E00C
+PAGE0  EQU  >E00E                 the even page of the two drawn into, by its 256-row number
+SINTB  EQU  >E020                 64 entries to the turn
+ANGLE  EQU  >E0A0                 256ths of a table entry
+PAGE   EQU  >E0A2                 the page being drawn
+LEFT   EQU  >E0A4
+SINA   EQU  >E0A6
+COSA   EQU  >E0A8
+SHOWN  EQU  >E0AA                 frames flipped onto the screen
+XFORMP EQU  >E0C0                 XFORM's parameters: the host fills all but the matrix
+XM     EQU  >E0C8                 the 2x3 matrix, Q14, each frame
+EDGEP  EQU  >E0E0                 EDGES3's parameters: the host fills all but the page's Y
+VERTS  EQU  >0000                 x, y, z; up to 768
+SXT    EQU  >1000                 screen x of each vertex
+SYT    EQU  >1600                 screen y
+FLAGS  EQU  >1C00                 >FF where a face is turned towards the viewer; up to 1024
+EDGES  EQU  >2000                 colour << 12 | vertex offset a, offset b, face indices; up to 1536
+FACES  EQU  >9000                 three vertex offsets (index * 2) a face; up to 1365
+*
+TURN   EQU  16384
+HMMV   EQU  >C000
+EDGES3 EQU  >3000                 draw the edge list of the parameters at BLK's address
+XFORM  EQU  >2000                 project the points of the parameters at BLK's address
+*
+* ---------------------------------------------------------------------------
+SHIP   CLR  @ANGLE
+       CLR  @SHOWN
+       MOV  @PAGE0,R0
+       INC  R0
+       MOV  R0,@PAGE
+       MOV  @FRAMES,@LEFT
+NEXTF  BL   @CLEAR
+       BL   @PROJ
+       BL   @CULL
+       BL   @EDGE
+       BL   @FLIP
+       A    @SPIN,@ANGLE
+       DEC  @LEFT
+       JNE  NEXTF
+       IDLE
+*
+* ---------------------------------------------------------------------------
+* The page being drawn, 192 rows of colour 0.
+CLEAR  CLR  @BLK+4
+       MOV  @PAGE,R0
+       SWPB R0
+       MOV  R0,@BLK+6
+       CLR  @BLK+8
+       LI   R0,192
+       MOV  R0,@BLK+10
+       CLR  @BLK+12
+       LI   R0,HMMV
+       MOVB R0,@TRIG
+       RT
+*
+* ---------------------------------------------------------------------------
+* Out of the blank, then into it: a frame drawn inside one blank must not flip twice in it.
+* The scanline, not >7001, which is also set in every horizontal blank. Rows 0-191 are the
+* picture; the bottom border counts on past them and the blank holds 255.
+FLIP   CLR  R0
+FLIPA  MOVB @SCANLN,R0
+       CI   R0,>C000
+       JHE  FLIPA
+FLIPW  MOVB @SCANLN,R0
+       CI   R0,>C000
+       JL   FLIPW
+       MOV  @PAGE,R0
+       SLA  R0,5
+       ORI  R0,>1F
+       SWPB R0
+       MOVB R0,@VDPR2
+       LI   R0,1
+       XOR  @PAGE,R0
+       MOV  R0,@PAGE
+       INC  @SHOWN
+       RT
+*
+* ---------------------------------------------------------------------------
+* r0 = (r0 * r1) >> 14, both signed. Clobbers R0-R2 and R4.
+SMUL   CLR  R4
+       MOV  R0,R0
+       JGT  SMULB
+       JEQ  SMULB
+       NEG  R0
+       SETO R4
+SMULB  MOV  R1,R2
+       JGT  SMULC
+       JEQ  SMULC
+       NEG  R2
+       INV  R4
+SMULC  MPY  R2,R0
+       SRL  R1,14
+       SLA  R0,2
+       SOC  R0,R1
+       MOV  R1,R0
+       MOV  R4,R4
+       JEQ  SMULD
+       NEG  R0
+SMULD  RT
+*
+* ---------------------------------------------------------------------------
+* sin of the angle in R2, into R0, along the straight line between table entries.
+* Clobbers R0-R4, R7 and R8.
+SINF   MOV  R11,R8
+       MOV  R2,R3
+       SRL  R3,8
+       ANDI R3,63
+       SLA  R3,1
+       MOV  @SINTB(R3),R7
+       AI   R3,2
+       ANDI R3,>7E
+       MOV  @SINTB(R3),R0
+       S    R7,R0
+       MOV  R2,R1
+       ANDI R1,>00FF
+       SLA  R1,6
+       BL   @SMUL
+       A    R7,R0
+       B    *R8
+*
+* ---------------------------------------------------------------------------
+* Spin each vertex about Y, tilt it about X, drop z.
+PROJ   MOV  R11,R10
+       MOV  @ANGLE,R2
+       BL   @SINF
+       MOV  R0,@SINA
+       MOV  @ANGLE,R2
+       AI   R2,TURN/4
+       BL   @SINF
+       MOV  R0,@COSA
+       MOV  R0,@XM               x1 = x cosA + z sinA
+       MOV  @SINA,@XM+4
+       MOV  @SINA,R0              -y2 = -x sinA sinB - y cosB + z cosA sinB
+       MOV  @SINB,R1
+       BL   @SMUL
+       NEG  R0
+       MOV  R0,@XM+6
+       MOV  @COSB,R0
+       NEG  R0
+       MOV  R0,@XM+8
+       MOV  @COSA,R0
+       MOV  @SINB,R1
+       BL   @SMUL
+       MOV  R0,@XM+10
+       LI   R0,XFORMP
+       MOV  R0,@BLK
+       LI   R0,XFORM
+       MOVB R0,@TRIG
+       B    *R10
+*
+* ---------------------------------------------------------------------------
+* A face is towards the viewer when its first three vertices run clockwise on the
+* screen, which is counter-clockwise seen from outside with y pointing up.
+CULL   MOV  R11,R10
+       LI   R5,FACES
+       LI   R6,FLAGS
+       MOV  @NFACE,R15
+       JEQ  CULLD
+CULLLP MOV  *R5+,R7
+       MOV  *R5+,R8
+       MOV  *R5+,R14
+       MOV  @SXT(R8),R0           each product as a sign and a 16-bit magnitude: the
+       S    @SXT(R7),R0           differences stay under 256, so MPY's low word holds it
+       MOV  @SYT(R14),R1
+       S    @SYT(R7),R1
+       MOV  R0,R12
+       XOR  R1,R12
+       ABS  R0
+       ABS  R1
+       MPY  R0,R1
+       MOV  R2,R13
+       JNE  CULLA
+       CLR  R12
+CULLA  MOV  @SYT(R8),R0
+       S    @SYT(R7),R0
+       MOV  @SXT(R14),R1
+       S    @SXT(R7),R1
+       MOV  R0,R3
+       XOR  R1,R3
+       ABS  R0
+       ABS  R1
+       MPY  R0,R1
+       MOV  R2,R2
+       JNE  CULLB
+       CLR  R3
+CULLB  MOV  R12,R12
+       JLT  CULLN
+       MOV  R3,R3
+       JLT  CULLH
+       C    R13,R2
+       JL   CULLV
+       JMP  CULLH
+CULLN  MOV  R3,R3
+       JGT  CULLV
+       JEQ  CULLV
+       C    R13,R2
+       JH   CULLV
+CULLH  CLR  R2
+       JMP  CULLS
+CULLV  SETO R2
+CULLS  MOVB R2,*R6+
+       DEC  R15
+       JNE  CULLLP
+CULLD  B    *R10
+*
+* ---------------------------------------------------------------------------
+* Each edge either of whose faces is towards the viewer, onto the page being drawn.
+EDGE   MOV  @PAGE,R0
+       SWPB R0
+       MOV  R0,@EDGEP+10
+       LI   R0,EDGEP
+       MOV  R0,@BLK
+       LI   R0,EDGES3
+       MOVB R0,@TRIG
+       RT
+*
+       END
