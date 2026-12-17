@@ -1255,7 +1255,7 @@ _Static_assert(SPLASH_WIDTH % 4 == 0, "the splash is packed four pixels a byte")
  * cosmetic, because the widest thing rendered here is addressed against it: the
  * banner's centring is `(RGB_PIXELS_X - len * PICO9918_DIAG_CHAR_WIDTH) / 2`
  * (src/renderer.c), so a different width moves every banner pixel, and the register panel
- * starts at `636 - PICO9918_DIAG_CHAR_WIDTH * 13` and runs to 636. All inside 642. */
+ * is REG_PANEL_PIXELS wide and ends at 634. All inside 642. */
 #define OVERLAY_PIXELS_X 642
 
 static PICO9918_PIXEL_T ovLib[OVERLAY_PIXELS_X];
@@ -1555,9 +1555,9 @@ static void overlayTextGroup(void)
   overlayTextCase("font-row2", "@ABCDEFGHIJKLMNO", 4, 0, labelColor);
   overlayTextCase("font-row3", "PQRSTUVWXYZ[\\]^_", 4, 0, labelColor);
 
-  /* the register panel's own alphabet: nibbleBinStr uses '(' and ')' as the bit
-   * glyphs and the row label is "R00:" through "R63:" */
-  overlayTextCase("reg-glyphs", "R49:))((", 8, 0, valueColor);
+  /* the register panel's own alphabet: a row label, "R00:" through "R63:", and two
+   * hex digits */
+  overlayTextCase("reg-glyphs", "R49:A5", 8, 0, valueColor);
 
   /* a chained run, three calls with three colours - how every panel row is
    * really built, and the only case that catches a wrong x advance */
@@ -1746,33 +1746,47 @@ static void refPalettePanel(int row, PICO9918_PIXEL_T* pixels)
   }
 }
 
-/* Replay of the register panel's composition, from pico9918_diag_render: label
- * "Rnn:" at 636 - 6*13, two darkened pad pixels, the high nibble as four bit
- * glyphs, two more pad pixels, the low nibble. nibbleBinStr maps a nibble to
- * "((((".."))))" with ')' for a set bit, MSB first. */
+/* the register panel's span: "Rnn:", a two pixel gap and two hex digits, ending at 634 */
+#define REF_REG_PANEL_PIXELS (PICO9918_DIAG_CHAR_WIDTH * 6 + 2)
+#define REF_REG_PANEL_X      (634 - REF_REG_PANEL_PIXELS)
+
+/* a string's ink alone: the pixels its glyphs set, and nothing where they do not */
+static void refInkText(int fontY, const char* text, int x, PICO9918_PIXEL_T fg, PICO9918_PIXEL_T* pixels)
+{
+  for (const char* p = text; *p; ++p)
+  {
+    const uint8_t bits = refGlyphRowBits(*p, fontY);
+    for (int i = 0; i < PICO9918_DIAG_CHAR_WIDTH; ++i, ++x)
+    {
+      if (bits & (uint8_t)(1u << (PICO9918_DIAG_CHAR_WIDTH - 1 - i))) pixels[x] = fg;
+    }
+  }
+}
+
+/* Replay of the register panel's composition, from pico9918_diag_render. The panel is
+ * OPAQUE: it lies wholly in the right border, so its background is not each pixel
+ * darkened but the ink word at its first pixel, darkened once and repeated across the
+ * whole span. The prefill here is not a flat border, so a panel that read every pixel
+ * back diverges on the first row. Over the background go the label "Rnn:" and, after a
+ * two pixel gap, the value as two hex digits. */
 static void refRegisterPanel(int diagRow, int row, PICO9918_PIXEL_T* pixels)
 {
-  static const char* const bins[] = {
-    "((((", "((()", "(()(", "(())",
-    "()((", "()()", "())(", "()))",
-    ")(((", ")(()", ")()(", ")())",
-    "))((", "))()", ")))(", "))))",
-  };
+  static const char hexRef[] = "0123456789ABCDEF";
   const unsigned reg = (unsigned)diagRow;
-  char buf[] = "R00:";
-  buf[1] = (char)('0' + reg / 10u);
-  buf[2] = (char)('0' + reg % 10u);
+  const unsigned value = (unsigned)pico9918_reg_value((uint8_t)reg) & 0xffu;
+  const char label[] = { 'R', (char)('0' + reg / 10u), (char)('0' + reg % 10u), ':', 0 };
+  const char hex[] = { hexRef[value / 16u], hexRef[value % 16u], 0 };
 
-  int xPos = 636 - PICO9918_DIAG_CHAR_WIDTH * 13;
-  xPos = refRenderText((uint16_t)row, buf, (uint16_t)xPos, 0, labelColor, pixels);
-  if (row < 0 || row >= PICO9918_DIAG_CHAR_HEIGHT) return;
-  const uint8_t value = (uint8_t)pico9918_reg_value((uint8_t)reg);
-  xPos = refDarken(xPos, pixels);
-  xPos = refDarken(xPos, pixels);
-  xPos = refRenderText((uint16_t)row, bins[value >> 4], (uint16_t)xPos, 0, valueColor, pixels);
-  xPos = refDarken(xPos, pixels);
-  xPos = refDarken(xPos, pixels);
-  refRenderText((uint16_t)row, bins[value & 0x0f], (uint16_t)xPos, 0, valueColor, pixels);
+  PICO9918_PIXEL_T bg[PICO9918_INK_PIXELS];
+  for (int i = 0; i < PICO9918_INK_PIXELS; ++i)
+  {
+    bg[i] = pixels[REF_REG_PANEL_X + i];
+    refDarken(i, bg);
+  }
+  for (int i = 0; i < REF_REG_PANEL_PIXELS; ++i) pixels[REF_REG_PANEL_X + i] = bg[i % PICO9918_INK_PIXELS];
+
+  refInkText(row, label, REF_REG_PANEL_X, labelColor, pixels);
+  refInkText(row, hex, REF_REG_PANEL_X + PICO9918_DIAG_CHAR_WIDTH * 4 + 2, valueColor, pixels);
 }
 
 /* the config bytes the panels read. Written directly: the library exposes no
@@ -2007,18 +2021,14 @@ static void overlayPanelCase(const char* label, bool registers, bool address,
      * are covered by the digest alone (see the group note).
      *
      * The two modelled parts are rebuilt IN THE LIBRARY'S ORDER - palette strip,
-     * then register panel - because their column spans OVERLAP. The strip's
-     * sixteenth swatch runs to pixel 575 and the register panel starts at 558, so
-     * whichever is drawn second wins those 18 pixels. Getting the order wrong was
-     * caught by the value-for-value check at exactly that boundary (panel-all,
-     * pixel 558). Each part is rebuilt over the prefill, i.e. over the same input
-     * the library saw. */
+     * then register panel - because their column spans OVERLAP, so whichever is
+     * drawn second wins. Each part is rebuilt over the prefill, i.e. over the same
+     * input the library saw. */
     memcpy(ovRef, ovLib, sizeof(ovRef));
 
     const int panelY = (int)y - 1;
     const int diagRow = panelY / 6;
     const int row = panelY % 6;
-    const int regPanelX = 636 - PICO9918_DIAG_CHAR_WIDTH * 13;
 
     /* the strip's own gate, from pico9918_diag_render: the six rows ending fourteen above vVirtualPixels */
     const int stripRow = panelY + 20 - (int)OVERLAY_SPLASH_VVIRT;
@@ -2040,7 +2050,7 @@ static void overlayPanelCase(const char* label, bool registers, bool address,
                                          36, 37, 38, 48, 49, 50, 51, 54, 55,
                                          56, 57, 58, 59, 63 };
         const int reg = (diagRow >= 8) ? extRegRef[diagRow - 8] : diagRow;
-        if (!refStrip) overlayRestorePrefill(ovRef, regPanelX, OVERLAY_PIXELS_X);
+        if (!refStrip) overlayRestorePrefill(ovRef, REF_REG_PANEL_X, OVERLAY_PIXELS_X);
         refRegisterPanel(reg, row, ovRef);
       }
     }

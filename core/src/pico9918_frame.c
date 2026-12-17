@@ -512,6 +512,12 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
 
   PICO9918_BLANKING(tms9918) = 1; // H
 
+  // right border
+#if PICO9918_V9938_BASE
+  PICO9918_FILL32_SET_COUNT(PICO9918_FILL_BORDER, 2 * halfHBorder - leftBorder);
+#endif
+  PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels + leftBorder + TMS9918_PIXELS_X);
+
   // convert all pixel data from color index to the host pixel format
 #if PICO9918_TEXT80_8BPP
   if (lineBytes != TMS9918_PIXELS_X)
@@ -519,12 +525,6 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
   else
 #endif
     PICO9918_EXPAND_INDEXED(dPixels + leftBorder, lineSource, TMS9918_PIXELS_X, pico9918_palette_lut);
-
-  // right border
-#if PICO9918_V9938_BASE
-  PICO9918_FILL32_SET_COUNT(PICO9918_FILL_BORDER, 2 * halfHBorder - leftBorder);
-#endif
-  PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels + leftBorder + TMS9918_PIXELS_X);
 
   if (tms9918->config[PICO9918_CONF_DIAG] && PICO9918_HAS(tms9918, PICO9918_FEAT_OVERLAY))
   {

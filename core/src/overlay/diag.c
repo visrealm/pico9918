@@ -176,6 +176,13 @@ static void uint2hexStr(uint32_t number, int width, IntString* out)
 #define FONT_CHARS 96
 #define FONT_FIRST 32
 
+/* TRAP: every glyph's last row is empty in font.png, which is what lets the register panel darken
+   that line without drawing it. A font that uses the row needs the shortcut removed. */
+#define FONT_BLANK_ROW (PICO9918_DIAG_CHAR_HEIGHT - 1)
+
+/* "R00:", a two pixel gap and two hex digits */
+#define REG_PANEL_PIXELS (PICO9918_DIAG_CHAR_WIDTH * 6 + 2)
+
 /* A cell is PICO9918_DIAG_CHAR_WIDTH pixels, so this many ink words wide; the table's
    stride is rounded up to a power of two so indexing it is a shift, not a multiply. */
 #define INK_WORDS  (PICO9918_DIAG_CHAR_WIDTH / PICO9918_INK_PIXELS)
@@ -468,11 +475,22 @@ static int backgroundPixels(int xPos, int count, PICO9918_PIXEL_T* pixels)
 }
 
 
-/* a nibble as four glyphs, fixed stride so the index is a shift not a load */
-static const char nibbleBinStr[16][8] = {
-  "((((", "((()", "(()(", "(())", "()((", "()()", "())(", "()))",
-  ")(((", ")(()", ")()(", ")())", "))((", "))()", ")))(", "))))",
-};
+/* one font row of a string over a plain background, so no pixel is read back */
+static PICO9918_INK_T* opaqueRow(int fontY, const char* text, PICO9918_PIXEL_T fg, PICO9918_INK_T bg,
+                                 PICO9918_INK_T* p)
+{
+  const uint8_t* __restrict fontRow = font + fontY * FONT_CHARS - FONT_FIRST;
+  const PICO9918_INK_T flip           = PICO9918_INK_FILL(fg) ^ bg;
+  uint32_t c;
+  while ((c = (uint8_t)*text++) != 0)
+  {
+    const PICO9918_INK_T* __restrict m = glyphMask[fontRow[c]];
+    for (int w = 0; w < INK_WORDS; ++w) p[w] = bg ^ (flip & m[w]);
+    p += INK_WORDS;
+  }
+  return p;
+}
+
 
 // register numbers to render
 static const uint8_t extReg[] = {10, 11, 15, 19, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
@@ -671,7 +689,9 @@ void pico9918_diag_render_span(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPi
   if (tms9918->config[PICO9918_CONF_DIAG_PALETTE] && paletteRow >= 0 && paletteRow < 6)
     renderPalette(PICO9918_INST paletteRow, pixels);
 
-  const unsigned diagRow6 = (unsigned)y / 6u;
+  /* TRAP: not `/ 6u` and `/ 10u` - each is a call into the divider wrapper, on every line.
+     Exact for a 16-bit y, and below for a row under 1029. */
+  const unsigned diagRow6 = ((unsigned)y * 0xAAABu) >> 18;
   int diagRow             = (int)diagRow6;
   int row                 = (int)((unsigned)y - diagRow6 * 6u);
 
@@ -695,15 +715,23 @@ void pico9918_diag_render_span(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPi
       diagRow = extReg[diagRow - 8];
     }
 
-    int xPos = 636 - (PICO9918_DIAG_CHAR_WIDTH * 13);
-    const unsigned regTens = (unsigned)diagRow / 10u;
-    char buf[]             = "R00:";
-    buf[1]                 = '0' + regTens;
-    buf[2]                 = '0' + ((unsigned)diagRow - regTens * 10u);
-    xPos                   = renderRow(row, buf, xPos, labelColor, pixels);
-    xPos                   = backgroundPixels(xPos, 2, pixels);
-    xPos = renderRow(row, nibbleBinStr[TMS_REGISTER(tms9918, diagRow) >> 4], xPos, valueColor, pixels);
-    xPos = backgroundPixels(xPos, 2, pixels);
-    xPos = renderRow(row, nibbleBinStr[TMS_REGISTER(tms9918, diagRow) & 0xf], xPos, valueColor, pixels);
+    /* TRAP: the panel lies wholly in the right border, at every board width and V9938 adjust, so
+       one darkened border word stands in for reading each pixel back. Widen it and that breaks. */
+    PICO9918_INK_T*      p  = (PICO9918_INK_T*)(pixels + 634 - REG_PANEL_PIXELS);
+    const PICO9918_INK_T bg = PICO9918_INK_DARKEN(*p);
+    if (row == FONT_BLANK_ROW)
+    {
+      for (int i = 0; i < REG_PANEL_PIXELS / PICO9918_INK_PIXELS; ++i) p[i] = bg;
+      return;
+    }
+
+    static const char hexDigit[] = "0123456789ABCDEF";
+    const unsigned    value      = TMS_REGISTER(tms9918, diagRow);
+    const unsigned    regTens    = ((unsigned)diagRow * 205u) >> 11;
+    const char label[] = {'R', '0' + regTens, '0' + ((unsigned)diagRow - regTens * 10u), ':', 0};
+    const char hex[]   = {hexDigit[value >> 4], hexDigit[value & 0xf], 0};
+    p = opaqueRow(row, label, labelColor, bg, p);
+    for (int i = 0; i < 2 / PICO9918_INK_PIXELS; ++i) *p++ = bg;
+    opaqueRow(row, hex, valueColor, bg, p);
   }
 }
