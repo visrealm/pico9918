@@ -119,8 +119,22 @@ static PICO9918_NOINLINE void __time_critical_func(setWidth)(PICO9918_INST_ARG u
 /** \brief set register \p reg, written through port 1 or indirectly through port 3 */
 void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t reg, uint8_t value)
 {
+  pico9918_v9938_t* const v = &tms9918->v9938;
+
   if (reg == PICO9918_REG_UNLOCK)
   {
+    /* the hybrid key, then the two unlock values; a third and later unlock value is a no-op */
+    if (tms9918->v9938HybridKey && PICO9918_UNLOCK_VALUE(value))
+    {
+      if (tms9918->v9938HybridKey < 3) ++tms9918->v9938HybridKey;
+      tms9918->v9938Hybrid = (tms9918->v9938HybridKey == 3) &&
+                             (!PICO9918_HAS(tms9918, PICO9918_FEAT_CONFIG) ||
+                              tms9918->config[PICO9918_CONF_F18A_MODE] == PICO9918_F18A_ALLOW);
+      return;
+    }
+    tms9918->v9938HybridKey = (value == PICO9918_R57_HYBRID_KEY);
+    tms9918->v9938Hybrid    = 0;
+
     /* the F18A's unlock register, so the F18A unlock still works on the V9938 base */
     pico9918_write_reg_value_impl(PICO9918_INST 0x80 | reg, value);
     return;
@@ -128,8 +142,6 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
 
   /* any other register write breaks an unlock sequence */
   tms9918->unlockCount = 0;
-
-  pico9918_v9938_t* const v = &tms9918->v9938;
 
   /* TRAP: a write only a V9938 program makes switches R#0-R#6 to full width, and a
      TMS9918A mode select switches them back - the TI-99/4A quits to its title screen
@@ -147,6 +159,13 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
     {
       TMS_REGISTER(tms9918, reg) = value;
       pico9918_v9938_cmd_write(PICO9918_INST reg, value);
+    }
+    else if (tms9918->v9938Hybrid && reg >= PICO9918_REG_GPU_PC_MSB && reg <= PICO9918_REG_GPU_CONTROL)
+    {
+      /* the F18A's own handling, through the mask an unlocked device writes under */
+      tms9918->lockedMask = 0x3F;
+      pico9918_write_reg_value_impl(PICO9918_INST 0x80 | reg, value);
+      tms9918->lockedMask = 0x07;
     }
     return;
   }
@@ -302,6 +321,8 @@ void pico9918_v9938_frame(PICO9918_INST_ONLY_ARG)
 void pico9918_v9938_reset(PICO9918_INST_ONLY_ARG)
 {
   memset(&tms9918->v9938, 0, sizeof(tms9918->v9938));
+  tms9918->v9938HybridKey = 0;
+  tms9918->v9938Hybrid    = 0;
   memset(&TMS_REGISTER(tms9918, 0), 0, 24);
   memset(&TMS_REGISTER(tms9918, 32), 0, 15);
   TMS_REGISTER(tms9918, PICO9918_V9938_REG_BURST + 1) = 0x3B;

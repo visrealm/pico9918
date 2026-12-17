@@ -383,6 +383,13 @@ typedef enum
 /** \brief written to register 57 just before the unlock, it unlocks even with F18A mode blocked */
 #define PICO9918_R57_KEY 0x99
 
+/** \brief written to register 57 just before the unlock on the V9938 base: the V9938 stays, and the GPU joins it */
+#define PICO9918_R57_HYBRID_KEY 0x98
+
+/** \brief the GPU's V9938 command block in the hybrid: R#46's byte at the trigger runs R#32-R#45 at the block */
+#define PICO9918_MAP_V9938_CMD_TRIGGER 0x8010
+#define PICO9918_MAP_V9938_CMD_BLOCK   0x8020 ///< SX to NY as big-endian words, CLR, ARG, R#46, then S#2, S#7 and the border X big-endian
+
 /** \brief register 15 bits: the counter controls, and which status register S1 reads */
 #define PICO9918_R15_COUNTER_RESET 0x40 /**< zero the elapsed-time counter, if it is running */
 #define PICO9918_R15_COUNTER_SNAP  0x20 /**< latch the counters for reading */

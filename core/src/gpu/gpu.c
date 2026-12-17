@@ -393,6 +393,18 @@ static void gpuDmaWatch(uint8_t* vram, uint32_t addr)
 {
   (void)addr; /* onWriteMask/Match already select the port, so only it arrives */
   if (PICO9918_DMA_PORTS((pico9918_t*)vram)[8]) triggerGpuDma(vram);
+#if PICO9918_V9938_BASE
+  pico9918_t* const inst = (pico9918_t*)vram;
+  if ((inst->v9938Hybrid || PICO9918_UNLOCKED(inst)) && PICO9918_DMA_PORTS(inst)[PICO9918_MAP_V9938_CMD_TRIGGER - 0x8000])
+  {
+#if PICO9918_SINGLE_INSTANCE
+    (void)inst;
+    pico9918_v9938_cmd_gpu();
+#else
+    pico9918_v9938_cmd_gpu(inst);
+#endif
+  }
+#endif
 }
 #endif
 
@@ -513,6 +525,11 @@ static PICO9918_NOINLINE bool volatileHack(PICO9918_INST_ARG uint32_t budget)
       didFault = 0;
       if (PICO9918_DMA_PORTS(tms9918)[8])
         triggerGpuDma(tms9918->vram.bytes);
+#if PICO9918_V9938_BASE
+      /* TRAP: test the trigger here in RAM - the call is to flash, which a firmware update erases */
+      else if ((tms9918->v9938Hybrid || PICO9918_UNLOCKED(tms9918)) && PICO9918_DMA_PORTS(tms9918)[PICO9918_MAP_V9938_CMD_TRIGGER - 0x8000])
+        pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY);
+#endif
       else if (!pico9918_gpu_palette_guard_off)
         gpuPaletteFault(PICO9918_INST_ONLY);
       goto restart;
@@ -786,7 +803,11 @@ void pico9918_gpu_note_frame(PICO9918_INST_ARG uint32_t lines, float frameRateHz
  */
 void pico9918_gpu_run_slice(PICO9918_INST_ONLY_ARG)
 {
+#if PICO9918_V9938_BASE
+  if (PICO9918_UNLOCKED(tms9918) || tms9918->v9938Hybrid) pico9918_gpu_step_n(PICO9918_INST tms9918->gpuSlice);
+#else
   if (PICO9918_UNLOCKED(tms9918)) pico9918_gpu_step_n(PICO9918_INST tms9918->gpuSlice);
+#endif
 }
 
 #endif

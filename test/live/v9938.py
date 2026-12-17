@@ -9,6 +9,7 @@ Expected values come from the V9938 data book and openMSX, never from this firmw
 """
 
 import contextlib
+import functools
 import math
 import os
 import struct
@@ -509,6 +510,219 @@ def wireframe_check(t, p, reg, check):
           "rows %d, %d differ from %s, %.1fs" % (rows, len(bad), bad[:4], time.time() - start))
 
 
+SHIPS = {                                          # file, GRB332 colour by object, whether faces cull
+    "raider": ("raider.obj", {"Hull": 0xFF, "Wings": 0xDB, "Fins": 0xDB, "Canopy": 0xE3, "Nacelles": 0xB6,
+                              "Cannons": 0x92, "Exhaust": 0x7C}, True),
+    "f16": ("f16.obj", {"MainBody_Cone": 0xB6, "Cockpit_Mesh": 0xE3}, True, 112),
+}
+SHIP = "raider"
+SHIP_PROGRAM, SHIP_START, SHIP_HEAD = "gpuship.bin", 0x6000, 0xE000
+SHIP_PAGE0 = 2                                     # G4 pages 2 and 3, in VRAM's upper 64KB
+SHIP_VERTS, SHIP_FLAGS, SHIP_EDGES, SHIP_END, SHIP_FACES = 0x0000, 0x1C00, 0x2000, 0x5000, 0x9000
+SHIP_SPIN = 64                                     # 256 frames to the turn
+SHIP_TILT = 4                                      # table entries of tilt: 22.5 degrees
+SHIP_RADIUS = 88
+SHIP_SXT, SHIP_SYT = 0x1000, 0x1600                  # gpuship.a99's screen X and Y tables
+SINTB = (0x0000, 0x0646, 0x0C7C, 0x1294, 0x187E, 0x1E2B, 0x238E, 0x289A,
+         0x2D41, 0x3179, 0x3537, 0x3871, 0x3B21, 0x3D3F, 0x3EC5, 0x3FB1)
+SINTB = SINTB + (0x4000,) + SINTB[:0:-1]
+SINTB = SINTB + tuple(-s for s in SINTB)
+
+
+@functools.lru_cache(maxsize=None)
+def ship_model(name):
+    """The model as gpuship.a99 reads it: vertices in Q4 pixels, faces as their first three
+    vertices (none when it does not cull), each edge once with the faces either side and its
+    G4 colour, and the GRB332 colour of each G4 colour from 1 on."""
+    path, colours, cull, size = (SHIPS[name] + (SHIP_RADIUS,))[:4]
+    verts, objects = [], []
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", path)) as f:
+        for line in f:
+            w = line.split()
+            if w and w[0] == "o":
+                objects.append((w[1], []))
+            elif w and w[0] == "v":
+                verts.append(tuple(map(float, w[1:4])))
+            elif w and w[0] == "f":
+                objects[-1][1].append([int(v.split("/")[0]) - 1 for v in w[1:]])
+    palette = list(dict.fromkeys(colours.values()))
+    objects = [(palette.index(colours[o]) + 1, faces) for o, faces in objects if o in colours]
+
+    used = sorted({i for _, faces in objects for face in faces for i in face})
+    lo = [min(verts[i][k] for i in used) for k in range(3)]
+    hi = [max(verts[i][k] for i in used) for k in range(3)]
+    centre = [(a + b) / 2 for a, b in zip(lo, hi)]
+    radius = max(math.dist(verts[i], centre) for i in used)
+    at = {i: tuple(int(round((verts[i][k] - centre[k]) * size / radius * 16)) for k in range(3)) for i in used}
+    pos = {v: n for n, v in enumerate(dict.fromkeys(at.values()))}
+    q4 = list(pos)
+    index = {i: pos[v] for i, v in at.items()}
+
+    faces, edges = [], {}
+    for colour, polys in objects:
+        for poly in polys:
+            n = len(faces) if cull else 0
+            if cull:
+                faces.append(tuple(index[i] for i in poly[:3]))
+            for a, b in zip(poly, poly[1:] + poly[:1]):
+                if index[a] == index[b]:
+                    continue
+                e = edges.setdefault((min(index[a], index[b]), max(index[a], index[b])), [colour])
+                e.append(n)
+    edges = [(a, b, e[1], e[2] if len(e) > 2 else e[1], e[0]) for (a, b), e in edges.items()]
+    return q4, faces, edges, palette
+
+
+def ship_blobs(name, frames):
+    """The header for >E000, and the model for >0000: vertices, face flags, faces and edges."""
+    verts, faces, edges, _ = ship_model(name)
+    word = lambda v: struct.pack(">h" if v < 0 else ">H", v)
+    head = [frames & 0xFFFF, len(verts), len(faces), len(edges), SHIP_SPIN, SINTB[SHIP_TILT], SINTB[SHIP_TILT + 16],
+            SHIP_PAGE0]
+    head = b"".join(map(word, head)).ljust(0x20, b"\0") + b"".join(map(word, SINTB))
+    xform = [len(verts), SHIP_VERTS, SHIP_SXT, SHIP_SYT] + [0] * 6 + [128, 96, 18]
+    head = head.ljust(0xC0, b"\0") + b"".join(map(word, xform))
+    head = head.ljust(0xE0, b"\0") + b"".join(map(word, (len(edges), SHIP_EDGES, SHIP_SXT, SHIP_SYT, SHIP_FLAGS, 0, 0, 0, 255, 191)))
+    model = bytearray(SHIP_END)
+    model[SHIP_VERTS:SHIP_VERTS + 6 * len(verts)] = b"".join(word(c) for v in verts for c in v)
+    model[SHIP_FLAGS] = 0xFF
+    model[SHIP_EDGES:SHIP_EDGES + 8 * len(edges)] = b"".join(
+        word(colour << 12 | 2 * a) + word(2 * b) + word(fa) + word(fb) for a, b, fa, fb, colour in edges)
+    assert len(model) == SHIP_END and len(verts) <= 768 and len(faces) <= 1024, "the model outgrows gpuship.a99"
+    return head.ljust(0x100, b"\0"), bytes(model), b"".join(word(2 * i) for f in faces for i in f)
+
+
+def smul(a, b):
+    """gpuship.a99's SMUL: (a * b) >> 14 on the magnitudes, the sign put back after."""
+    r = ((abs(a) * abs(b)) >> 14) & 0xFFFF
+    r = r - 0x10000 if r & 0x8000 else r
+    return -r if (a < 0) != (b < 0) and a and b else r
+
+
+def sinf(angle):
+    e = (angle >> 8) & 63
+    return SINTB[e] + smul(SINTB[(e + 1) & 63] - SINTB[e], (angle & 0xFF) << 6)
+
+
+def ship_lines(name, angle):
+    """The LINE arguments, in order, that gpuship.a99 issues for one frame at `angle`."""
+    verts, faces, edges, _ = ship_model(name)
+    sa, ca = sinf(angle), sinf((angle + 4096) & 0xFFFF)
+    sb, cb = SINTB[SHIP_TILT], SINTB[SHIP_TILT + 16]
+    m = (ca, 0, sa, -smul(sa, sb), -cb, smul(ca, sb))
+    screen = [(128 + ((m[0] * x + m[1] * y + m[2] * z) >> 18), 96 + ((m[3] * x + m[4] * y + m[5] * z) >> 18))
+              for x, y, z in verts]
+    toward = [(screen[b][0] - screen[a][0]) * (screen[c][1] - screen[a][1]) <
+              (screen[b][1] - screen[a][1]) * (screen[c][0] - screen[a][0]) for a, b, c in faces] or [True]
+    return [line_args(*screen[a], *screen[b]) + (colour,) for a, b, fa, fb, colour in edges if toward[fa] or toward[fb]]
+
+
+def ship_frame(name, angle):
+    """G4's page, a colour a pixel, as gpuship.a99 leaves it after drawing the frame at `angle`."""
+    out = bytearray(256 * 192)
+    for x, y, nx, ny, arg, colour in ship_lines(name, angle):
+        for dx, dy in line_dots(x, y, nx, ny, arg):
+            out[dy * 256 + dx] = colour
+    return out
+
+
+def gpu_ship(t, p, reg, frames, name=SHIP):
+    """G4 on, the model's colours in the palette, the hybrid entered and gpuship.bin started on
+    `frames` frames (0 for 65536)."""
+    reg(1, 0)
+    for r, v in ((0, 0x06), (2, 0x1F | (SHIP_PAGE0 << 5)), (7, 0), (8, 0x0A), (9, 0x00), (23, 0)):
+        reg(r, v)
+    reg(16, 1)
+    for c in ship_model(name)[3]:
+        r, g, b = (c >> 2) & 7, c >> 5, ((c & 3) * 7 + 1) // 3
+        p.write_port(2, bytes(((r << 4) | b, g)))
+    t.write(t.vdp, bytes(0x20000))
+    head, model, faces = ship_blobs(name, frames)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", SHIP_PROGRAM), "rb") as f:
+        t.write(t.vdp + SHIP_START, f.read())
+    t.write(t.vdp + SHIP_HEAD, head)
+    t.write(t.vdp, model)
+    t.write(t.vdp + SHIP_FACES, faces)
+    for v in (0x98, 0x1C, 0x1C):
+        reg(57, v)
+    reg(1, 0x40)
+    reg(54, SHIP_START >> 8)
+    reg(55, SHIP_START & 0xFF)
+
+
+def gpu_ship_check(t, p, reg, check, frames=120):
+    gpu_ship(t, p, reg, frames)
+    start = time.time()
+    shown = 0
+    while shown != frames and time.time() - start < frames / 20 + 5:
+        time.sleep(0.05)
+        shown = struct.unpack(">H", t.read(t.vdp + SHIP_HEAD + 0xAA, 2))[0]
+    took = time.time() - start
+    check("GPU ship: every frame flipped", shown == frames, "%d of %d" % (shown, frames))
+    check("GPU ship: one frame a vertical blank", frames / 75 < took < frames / 40 + 1, "%.2fs" % took)
+
+    t.wait_frames(2)
+    rows, data = t.capture()
+    expect = ship_frame(SHIP, ((frames - 1) * SHIP_SPIN) & 0xFFFF)
+    top = (rows - 192) // 2 if rows > 192 else 0
+    bad = [y for y in range(192)
+           if data[(top + y) * t.width:(top + y) * t.width + 256] != expect[y * 256:(y + 1) * 256]]
+    check("GPU ship: the last frame against the model", rows >= 192 and not bad,
+          "rows %d, %d differ from %s" % (rows, len(bad), bad[:4]))
+    reg(57, 0)
+
+
+FN_PROGRAM = (0x0200, 0x0100, 0xD800, 0x8010, 0xC820, 0x8020, 0xC0F0, 0xC820, 0x8022, 0xC0F2, 0xC820, 0x8024,
+              0xC0F4, 0x0200, 0xC400, 0xC800, 0x8020, 0x0200, 0x0500, 0xD800, 0x8010, 0x0340)
+FN_TABLES = {
+    0xC100: (3, 0xC200, 0xC300, 0xC340, 0xC380, 16384, 0, 0, 0, 16384, 0, 0, 0, 16384, 0, 0, 100, 128, 96, 64, 10),
+    0xC200: (50, -25, 0, 10, 10, -95, 0, 0, 100),
+    0xC400: (0x02, 0xC100, 0x03, 0xC500, 0x04, 0xC600, 0x06, 0xC700, 0),
+    0xC500: (3, 0xC520, 0xC540, 0xC560, 0xC580),
+    0xC520: (0, 2, 4, 0, 4, 2, 0, 2, 6),
+    0xC540: (10, 20, 10, -32768),
+    0xC560: (10, 10, 20, 0),
+    0xC600: (1, 0xC620, 0xC640, 0xC660, 0, 0, 0, 0, 255, 191, 0),
+    0xC620: (7 << 12 | 4, 0, 0, 2, 4, 6),
+    0xC640: (11, 20, 20, 11),
+    0xC660: (10, 10, 15, 15),
+    0xC700: (1, 0xC720, 0xC740, 0, 9, 0, 0, 0, 255, 191, 0),
+    0xC720: (5,),
+    0xC740: (5,),
+}
+
+
+def gpu_functions(t, reg, check):
+    """INFO, then PROJECT, FACES, FILL and POINTS through one CHAIN, read back from VRAM."""
+    reg(1, 0)
+    for r, v in ((0, 0x06), (2, 0x1F), (7, 0), (8, 0x0A), (9, 0x00), (23, 0)):
+        reg(r, v)
+    t.write(t.vdp, bytes(0x10000))
+    pack = lambda words: b"".join(struct.pack(">h" if w < 0 else ">H", w) for w in words)
+    t.write(t.vdp + 0xC000, pack(FN_PROGRAM))
+    for at, words in FN_TABLES.items():
+        t.write(t.vdp + at, pack(words))
+    for v in (0x98, 0x1C, 0x1C):
+        reg(57, v)
+    reg(1, 0x40)
+    reg(54, 0xC0)
+    reg(55, 0x00)
+    time.sleep(0.2)
+
+    word = lambda at: struct.unpack(">h", t.read(t.vdp + at, 2))[0]
+    check("GPU INFO", t.read(t.vdp + 0xC0F0, 6) == bytes((0x99, 0x38, 0, 2, 0, 0x7E)), t.read(t.vdp + 0xC0F0, 6).hex())
+    got = (word(0xC300), word(0xC340), word(0xC380), word(0xC302), word(0xC304), word(0xC344), word(0xC384))
+    check("GPU PROJECT", got == (160, 80, 100, -32768, 128, 96, 200), str(got))
+    check("GPU FACES", t.read(t.vdp + 0xC580, 3) == bytes((0xFF, 0, 0)), t.read(t.vdp + 0xC580, 3).hex())
+    page = t.read(t.vdp, 128 * 20)
+    pixel = lambda x, y: (page[y * 128 + x // 2] >> (0 if x & 1 else 4)) & 15
+    inside = sum(pixel(x, y) == 7 for y in range(10, 16) for x in range(11, 21))
+    check("GPU FILL", inside == 60 and not (pixel(10, 12) | pixel(21, 12) | pixel(15, 9) | pixel(15, 16)),
+          "%d inside" % inside)
+    check("GPU POINTS", pixel(5, 5) == 9, str(pixel(5, 5)))
+    reg(57, 0)
+
+
 def select(t, base):
     t.lock()
     t.conf(CONF_VDP_BASE, base)
@@ -558,6 +772,10 @@ GROUPS = (
     ("commands", "HMMV, HMMM, LINE, PSET, POINT and HMMC", lambda t, p, reg, check: commands(t, p, reg, check)),
     ("wireframe", "The %s model drawn with LINE, against the openMSX LINE model" % MODEL,
      lambda t, p, reg, check: wireframe_check(t, p, reg, check)),
+    ("gpu-ship", "The %s model turning, drawn by the GPU with LINE in the hybrid" % SHIP,
+     lambda t, p, reg, check: gpu_ship_check(t, p, reg, check)),
+    ("gpu-functions", "INFO, PROJECT, FACES, FILL, POINTS and CHAIN, run by the GPU in the hybrid",
+     lambda t, p, reg, check: gpu_functions(t, reg, check)),
     ("line-flag", "FH live with IE1 off, latched with IE1 on", lambda t, p, reg, check: line_flag(p, reg, check)),
     ("unlock", "The F18A unlock under the V9938 base, and a base change made while unlocked",
      lambda t, p, reg, check: unlock(t, reg, check)),
@@ -645,8 +863,9 @@ def main():
     from live9918 import board_args, open_board
 
     ap = argparse.ArgumentParser(description="show the G7 pictures or the LINE wireframe on a V9938 build")
-    ap.add_argument("show", nargs="?", choices=("gallery", "wireframe"), default="gallery")
+    ap.add_argument("show", nargs="?", choices=("gallery", "wireframe", "gpu-ship"), default="gallery")
     ap.add_argument("--interval", type=float, default=5.0, metavar="SECONDS")
+    ap.add_argument("--model", choices=sorted(SHIPS), default=SHIP, help="the model gpu-ship turns")
     board_args(ap)
     args = ap.parse_args()
     with open_board(args) as t:
@@ -656,6 +875,17 @@ def main():
             reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))
             if args.show == "wireframe":
                 wireframe(t, p, reg, draw_only=True)
+                return
+            if args.show == "gpu-ship":
+                gpu_ship(t, p, reg, 0, args.model)
+                shown = lambda: struct.unpack(">H", t.read(t.vdp + SHIP_HEAD + 0xAA, 2))[0]
+                try:
+                    while True:
+                        was, at = shown(), time.time()
+                        time.sleep(5)
+                        print("%s: %.1f frames a second" % (args.model, ((shown() - was) & 0xFFFF) / (time.time() - at)))
+                except KeyboardInterrupt:
+                    pass
                 return
             try:
                 gallery(t, reg, args.interval)

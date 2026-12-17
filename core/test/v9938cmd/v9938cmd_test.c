@@ -15,6 +15,7 @@
 
 #include "impl/pico9918_priv.h"
 #include "pico9918_config.h"
+#include "gpu/gpu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -751,6 +752,455 @@ static void addressCarry(void)
   check("bank 1 untouched", 0x22, V(0x4000));
 }
 
+/* TABLE: a GPU program at >4000 that copies the 14-byte block at >4020 to R#32-R#45's place and
+   triggers it with R#46's byte from >403E, then idles
+     >4000  LI   R1,>8020        >4004  LI   R2,>4020       >4008  LI  R3,7
+     >400C  MOV  *R2+,*R1+       >400E  DEC  R3             >4010  JNE >400C
+     >4012  MOVB @>403E,@>8010   >4018  IDLE */
+static const uint8_t GPU_CMD_PROGRAM[] = {0x02, 0x01, 0x80, 0x20, 0x02, 0x02, 0x40, 0x20, 0x02, 0x03, 0x00,
+                                          0x07, 0xCC, 0x72, 0x06, 0x03, 0x16, 0xFD, 0xD8, 0x20, 0x40, 0x3E,
+                                          0x80, 0x10, 0x03, 0x40};
+
+#define GPU_BLOCK(I) (PICO9918_DMA_PORTS(tms9918)[PICO9918_MAP_V9938_CMD_BLOCK - 0x8000 + (I)])
+
+static void gpuCommand(const uint8_t block[14], uint8_t cmd)
+{
+  memcpy(&tms9918->vram.bytes[0x4000], GPU_CMD_PROGRAM, sizeof(GPU_CMD_PROGRAM));
+  memcpy(&tms9918->vram.bytes[0x4020], block, 14);
+  if ((cmd >> 4) == 1 || (cmd >> 4) >= 4)
+  {
+    for (unsigned i = 0; i < 12; i += 2)
+    {
+      tms9918->vram.bytes[0x4020 + i]     = block[i + 1];
+      tms9918->vram.bytes[0x4020 + i + 1] = block[i];
+    }
+  }
+  tms9918->vram.bytes[0x403E] = cmd;
+  reg(54, 0x40);
+  reg(55, 0x00);
+  pico9918_gpu_step(PICO9918_INST_ONLY);
+}
+
+static void hybrid(void)
+{
+  scope = "hybrid";
+  pico9918_v9938_t* const v = &tms9918->v9938;
+
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("a doubled plain unlock is the F18A", 1, PICO9918_UNLOCKED(tms9918));
+  check("and not the hybrid", 0, tms9918->v9938Hybrid);
+  reg(57, 0);
+
+  reg(54, 0x40);
+  reg(55, 0x00);
+  check("R#55 ignored while locked", 0, tms9918->restart);
+
+  reg(57, PICO9918_R57_HYBRID_KEY);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("key and one unlock is not yet the hybrid", 0, tms9918->v9938Hybrid);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("key and two unlocks is the hybrid", 1, tms9918->v9938Hybrid);
+  check("the hybrid stays locked", 0, PICO9918_UNLOCKED(tms9918));
+  check("the V9938 still answers", 1, PICO9918_V9938_ACTIVE(tms9918));
+  reg(57, PICO9918_R57_UNLOCK);
+  check("a repeated unlock keeps the hybrid", 1, tms9918->v9938Hybrid);
+  reg(57, 0);
+  check("any other R57 value leaves it", 0, tms9918->v9938Hybrid);
+
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_BLOCK;
+  reg(57, PICO9918_R57_HYBRID_KEY);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("blocked by the F18A mode", 0, tms9918->v9938Hybrid);
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_F18A_MODE] = PICO9918_F18A_ALLOW;
+  reg(57, 0);
+
+  clearVram();
+  reg(1, 0x00);
+  reg(0, 0x0E);
+  reg(9, 0x80);
+  reg(1, 0x40);
+  reg(57, PICO9918_R57_HYBRID_KEY);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+
+  /* a host HMMC left waiting for its second byte, which the GPU's command must not disturb */
+  reg(17, 36);
+  const uint8_t host[] = {200, 0, 150, 0, 4, 0, 2, 0, 0x11, 0};
+  for (unsigned i = 0; i < sizeof(host); ++i) pico9918_write_port(PICO9918_INST 3, host[i]);
+  reg(46, HMMC);
+  const pico9918_v9938_cmd_t before = v->cmd;
+
+  const uint8_t line[14] = {0, 0, 0, 0, 10, 0, 20, 0, 30, 0, 10, 0, 0x5A, 0};
+  gpuCommand(line, LINE);
+
+  check("trigger cleared", 0, PICO9918_DMA_PORTS(tms9918)[PICO9918_MAP_V9938_CMD_TRIGGER - 0x8000]);
+  check("GPU at idle", 0, TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL));
+  unsigned dots = 0;
+  for (uint32_t a = 0; a < 0x4000; ++a) dots += (V(a) == 0x5A) + (V(0x10000 + a) == 0x5A);
+  check("LINE dots", 31, dots);
+  check("LINE start, planar", 0x5A, V((20u * 256 + 10) >> 1));
+  check("LINE end, planar", 0x5A, V((30u * 256 + 40) >> 1));
+  check("end DY in the block", 30, GPU_BLOCK(7));
+  check("R#46's place cleared to the logical op", 0, GPU_BLOCK(14));
+  check("host command untouched", 0, memcmp(&before, &v->cmd, sizeof(before)));
+  check("host CE still set", 1, v->cmd.ce);
+  check("host TR still set", TR, v->cmd.status & TR);
+
+  const uint8_t point[14] = {40, 0, 30, 0};
+  gpuCommand(point, POINT);
+  check("POINT colour in the block", 0x5A, GPU_BLOCK(16));
+
+  static uint8_t hostVram[PICO9918_VRAM_BYTES];
+  static const uint8_t modes[] = {0x06, 0x08, 0x0A, 0x0E};
+  static const struct
+  {
+    uint8_t cmd, block[14];
+  } same[] = {
+    {HMMV, {0, 0, 0, 0, 3, 0, 5, 0, 11, 0, 4, 0, 0x33, 0}},
+    {HMMV, {0, 0, 0, 0, 200, 0, 9, 1, 37, 0, 6, 0, 0x5C, DIX | DIY}},
+    {HMMV, {0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 192, 0, 0x81, 0}},
+    {LINE, {0, 0, 0, 0, 7, 0, 20, 0, 90, 0, 33, 0, 0xA7, 0}},
+    {LINE, {0, 0, 0, 0, 101, 0, 150, 0, 70, 0, 69, 0, 0x5E, MAJ | DIX | DIY}},
+    {LINE, {0, 0, 0, 0, 240, 0, 44, 1, 60, 0, 3, 0, 0x3C, DIY}},
+    {LINE, {0, 0, 0, 0, 30, 0, 2, 0, 9, 0, 1, 0, 0xFF, MAJ | DIY}},
+    {LINE, {0, 0, 0, 0, 5, 0, 9, 0, 0, 0, 0, 0, 0x11, DIX}},
+    {LINE | EOR, {0, 0, 0, 0, 7, 0, 20, 0, 90, 0, 33, 0, 0xA7, 0}},
+    {LINE | NOT, {0, 0, 0, 0, 101, 0, 150, 0, 70, 0, 69, 0, 0x5E, MAJ | DIX | DIY}},
+    {LINE | TIMP, {0, 0, 0, 0, 240, 0, 44, 1, 60, 0, 3, 0, 0x00, DIY}},
+    {LINE | OR, {0, 0, 0, 0, 30, 0, 2, 0, 9, 0, 1, 0, 0xFF, MAJ | DIY}},
+  };
+  reg(46, 0);
+  for (unsigned m = 0; m < sizeof(modes); ++m)
+  {
+    reg(0, modes[m]);
+    for (unsigned f = 0; f < sizeof(same) / sizeof(same[0]); ++f)
+    {
+      clearVram();
+      reg(17, 36);
+      for (unsigned i = 4; i < 14; ++i) pico9918_write_port(PICO9918_INST 3, same[f].block[i]);
+      reg(46, same[f].cmd);
+      while (step(1u << 20))
+      {
+      }
+      memcpy(hostVram, tms9918->vram.bytes, sizeof(hostVram));
+      clearVram();
+      gpuCommand(same[f].block, same[f].cmd);
+      memset(&tms9918->vram.bytes[0x4000], 0, 0x40);
+      memset(&hostVram[0x4000], 0, 0x40);
+      check("GPU command matches the host's", 0, memcmp(hostVram, tms9918->vram.bytes, sizeof(hostVram)) != 0);
+      check("GPU command end DY", TMS_REGISTER(tms9918, 38), GPU_BLOCK(7));
+      check("GPU command end NY", TMS_REGISTER(tms9918, 42), GPU_BLOCK(11));
+    }
+  }
+  reg(0, 0x0E);
+
+  static const struct
+  {
+    uint8_t ends[14], line[14];
+  } ends[] = {
+    {{10, 0, 20, 0, 100, 0, 50, 0, 0, 0, 0, 0, 0x4C, 0}, {0, 0, 0, 0, 10, 0, 20, 0, 90, 0, 30, 0, 0x4C, 0}},
+    {{100, 0, 50, 0, 10, 0, 20, 0, 0, 0, 0, 0, 0x4C, 0}, {0, 0, 0, 0, 100, 0, 50, 0, 90, 0, 30, 0, 0x4C, DIX | DIY}},
+    {{40, 0, 10, 1, 45, 0, 200, 0, 0, 0, 0, 0, 0x93, 0}, {0, 0, 0, 0, 40, 0, 10, 1, 66, 0, 5, 0, 0x93, MAJ | DIY}},
+    {{0, 1, 5, 0, 200, 0, 5, 0, 0, 0, 0, 0, 0x21, 0}, {0, 0, 0, 0, 0, 1, 5, 0, 56, 0, 0, 0, 0x21, DIX}},
+    {{7, 0, 7, 0, 7, 0, 7, 0, 0, 0, 0, 0, 0xEE, 0}, {0, 0, 0, 0, 7, 0, 7, 0, 0, 0, 0, 0, 0xEE, 0}},
+  };
+  for (unsigned e = 0; e < sizeof(ends) / sizeof(ends[0]); ++e)
+  {
+    clearVram();
+    gpuCommand(ends[e].line, LINE);
+    memcpy(hostVram, tms9918->vram.bytes, sizeof(hostVram));
+    const uint16_t dy = GPU_BLOCK(7);
+    clearVram();
+    gpuCommand(ends[e].ends, 0x10);
+    memset(&tms9918->vram.bytes[0x4000], 0, 0x40);
+    memset(&hostVram[0x4000], 0, 0x40);
+    check("GPU line between two points matches its LINE", 0,
+          memcmp(hostVram, tms9918->vram.bytes, sizeof(hostVram)) != 0);
+    check("GPU line between two points end DY", dy, GPU_BLOCK(7));
+  }
+
+  static const int16_t params[] = {3, 0x4200, 0x4300, 0x4400, 16384, 0, -11585, -6270, -15137, 9000, 128, 96, 18};
+  static const int16_t points[] = {1408, -3, 0, -700, 250, 1203, 0, 0, -1};
+  clearVram();
+  for (unsigned i = 0; i < sizeof(params) / 2; ++i)
+  {
+    tms9918->vram.bytes[0x4100 + 2 * i]     = (uint8_t)(params[i] >> 8);
+    tms9918->vram.bytes[0x4100 + 2 * i + 1] = (uint8_t)params[i];
+  }
+  for (unsigned i = 0; i < sizeof(points) / 2; ++i)
+  {
+    tms9918->vram.bytes[0x4200 + 2 * i]     = (uint8_t)(points[i] >> 8);
+    tms9918->vram.bytes[0x4200 + 2 * i + 1] = (uint8_t)points[i];
+  }
+  const uint8_t transform[14] = {0x41, 0x00};
+  gpuCommand(transform, 0x20);
+  for (unsigned i = 0; i < 3; ++i)
+  {
+    const int32_t x = points[3 * i], y = points[3 * i + 1], z = points[3 * i + 2];
+    const int16_t ex = (int16_t)(128 + ((16384 * x - 11585 * z) >> 18));
+    const int16_t ey = (int16_t)(96 + ((-6270 * x - 15137 * y + 9000 * z) >> 18));
+    check("GPU transform X", (uint16_t)ex, (uint16_t)((V(0x4300 + 2 * i) << 8) | V(0x4301 + 2 * i)));
+    check("GPU transform Y", (uint16_t)ey, (uint16_t)((V(0x4400 + 2 * i) << 8) | V(0x4401 + 2 * i)));
+  }
+
+  static const uint8_t edgeTables[] = {
+    0xFF, 0, [0x100] = 0x50, 0, 0, 2, 0, 0, 0, 1, 0, 2, 0, 4, 0, 1, 0, 1, 0x90, 4, 0, 0, 0, 1, 0, 0,
+    [0x200] = 0, 3, 0x46, 0, 0x43, 0, 0x44, 0, 0x45, 0, 1, 0, 0, 0, 0, 0, 0, 255, 0, 191};
+  static uint8_t vramBefore[sizeof(hostVram)];
+  memcpy(&tms9918->vram.bytes[0x4500], edgeTables, sizeof(edgeTables));
+  memcpy(vramBefore, tms9918->vram.bytes, sizeof(vramBefore));
+  const uint8_t edgeList[14] = {0x47, 0x00};
+  gpuCommand(edgeList, 0x30);
+  memcpy(hostVram, tms9918->vram.bytes, sizeof(hostVram));
+  memcpy(tms9918->vram.bytes, vramBefore, sizeof(vramBefore));
+  for (unsigned i = 0; i < 2; ++i)
+  {
+    const unsigned a = i ? 2 : 0, b = i ? 0 : 1, colour = i ? 9 : 5;
+    const unsigned x1 = (V(0x4300 + 2 * a) << 8) | V(0x4301 + 2 * a), y1 = ((V(0x4400 + 2 * a) << 8) | V(0x4401 + 2 * a)) + 256;
+    const unsigned x2 = (V(0x4300 + 2 * b) << 8) | V(0x4301 + 2 * b), y2 = ((V(0x4400 + 2 * b) << 8) | V(0x4401 + 2 * b)) + 256;
+    const uint8_t ends[14] = {(uint8_t)x1, (uint8_t)(x1 >> 8), (uint8_t)y1, (uint8_t)(y1 >> 8), (uint8_t)x2,
+                              (uint8_t)(x2 >> 8), (uint8_t)y2, (uint8_t)(y2 >> 8), 0, 0, 0, 0, (uint8_t)colour, 0};
+    gpuCommand(ends, 0x10);
+  }
+  memset(&tms9918->vram.bytes[0x4000], 0, 0x40);
+  memset(&hostVram[0x4000], 0, 0x40);
+  check("GPU edge list matches its edges drawn one by one", 0,
+        memcmp(hostVram, tms9918->vram.bytes, sizeof(hostVram)) != 0);
+  check("GPU edge list drew something", 1, memcmp(vramBefore + 0x10000, tms9918->vram.bytes + 0x10000, 0x10000) != 0 ||
+                                               memcmp(vramBefore, tms9918->vram.bytes, 0x4000) != 0);
+
+  static const int16_t clipPoints[][2] = {{-50, 10}, {50, 10}, {-20, -5}, {-10, -30}, {100, 180}, {300, 250}};
+  static const uint16_t clipWords[] = {0x3000, 2, 0, 0, 0x3004, 6, 0, 0, 0x3008, 10, 0, 0,
+                                       3, 0x4600, 0x4300, 0x4400, 0x4500, 0, 0, 0, 255, 191};
+  clearVram();
+  for (unsigned i = 0; i < 6; ++i)
+  {
+    tms9918->vram.bytes[0x4300 + 2 * i]     = (uint8_t)(clipPoints[i][0] >> 8);
+    tms9918->vram.bytes[0x4301 + 2 * i]     = (uint8_t)clipPoints[i][0];
+    tms9918->vram.bytes[0x4400 + 2 * i]     = (uint8_t)(clipPoints[i][1] >> 8);
+    tms9918->vram.bytes[0x4401 + 2 * i]     = (uint8_t)clipPoints[i][1];
+  }
+  for (unsigned i = 0; i < sizeof(clipWords) / 2; ++i)
+  {
+    const uint32_t at                 = (i < 12) ? 0x4600 + 2 * i : 0x4700 + 2 * (i - 12);
+    tms9918->vram.bytes[at]     = (uint8_t)(clipWords[i] >> 8);
+    tms9918->vram.bytes[at + 1] = (uint8_t)clipWords[i];
+  }
+  tms9918->vram.bytes[0x4500] = 0xFF;
+  gpuCommand(edgeList, 0x30);
+#define G7_PIXEL(X, Y) V((((X) & 1) << 16) | (((Y) * 256 + (X)) >> 1))
+  check("clipped at the left: first pixel", 3, G7_PIXEL(0, 10));
+  check("clipped at the left: last pixel", 3, G7_PIXEL(50, 10));
+  check("clipped at the left: nothing past it", 0, G7_PIXEL(51, 10));
+  check("clipped at the left: no wrap to the right", 0, G7_PIXEL(255, 10) | G7_PIXEL(206, 10));
+  check("clipped at the right and bottom: start", 3, G7_PIXEL(100, 180));
+  check("clipped at the right and bottom: end on the last row", 3, G7_PIXEL(131, 191));
+  check("clipped at the right and bottom: nothing below", 0, G7_PIXEL(131, 192) | G7_PIXEL(132, 192));
+#undef G7_PIXEL
+
+  const uint8_t hmmc[14] = {0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0x77, 0};
+  gpuCommand(hmmc, HMMC);
+  check("a transfer from the GPU is refused", 0, V(0));
+
+  reg(46, 0);
+  reg(57, 0);
+}
+
+static void putWords(uint32_t at, const int16_t* w, unsigned n)
+{
+  for (unsigned i = 0; i < n; ++i)
+  {
+    V(at + 2 * i)     = (uint8_t)((uint16_t)w[i] >> 8);
+    V(at + 2 * i + 1) = (uint8_t)w[i];
+  }
+}
+
+static int16_t getWord(uint32_t at)
+{
+  return (int16_t)((V(at) << 8) | V(at + 1));
+}
+
+static void gpuCall(uint8_t trigger, uint16_t params)
+{
+  const uint8_t block[14] = {(uint8_t)(params >> 8), (uint8_t)params};
+  gpuCommand(block, trigger);
+}
+
+static unsigned countColour(const vmode_t* m, unsigned x0, unsigned y0, unsigned x1, unsigned y1, uint8_t c)
+{
+  unsigned n = 0;
+  for (unsigned y = y0; y <= y1; ++y)
+    for (unsigned x = x0; x <= x1; ++x) n += pixGet(m, x, y) == c;
+  return n;
+}
+
+static void gpuFunctions(void)
+{
+  scope = "gpu functions";
+  const vmode_t* const g4 = &MODES[0];
+  const vmode_t* const g7 = &MODES[3];
+
+  clearVram();
+  setMode(g7);
+  reg(9, 0x80);
+  reg(57, PICO9918_R57_HYBRID_KEY);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+
+  const uint8_t none[14] = {0};
+  gpuCommand(none, 0x01);
+  check("INFO magic", 0x9938, (GPU_BLOCK(0) << 8) | GPU_BLOCK(1));
+  check("INFO version", 2, (GPU_BLOCK(2) << 8) | GPU_BLOCK(3));
+  check("INFO functions", 0x7E, (GPU_BLOCK(4) << 8) | GPU_BLOCK(5));
+
+  static const int16_t project[] = {3,     0x4200, 0x4300, 0x4400, 0x4500, 16384, 0,   0,  0, 16384, 0,
+                                    0,     0,      16384,  0,      0,      100,   128, 96, 64, 10};
+  static const int16_t points3d[] = {50, -25, 0, 10, 10, -95, 0, 0, 100};
+  putWords(0x4100, project, sizeof(project) / 2);
+  putWords(0x4200, points3d, sizeof(points3d) / 2);
+  gpuCall(0x02, 0x4100);
+  check("PROJECT X", 160, (uint16_t)getWord(0x4300));
+  check("PROJECT Y", 80, (uint16_t)getWord(0x4400));
+  check("PROJECT Z", 100, (uint16_t)getWord(0x4500));
+  check("PROJECT behind the near plane", 0x8000, (uint16_t)getWord(0x4302));
+  check("PROJECT far point X", 128, (uint16_t)getWord(0x4304));
+  check("PROJECT far point Y", 96, (uint16_t)getWord(0x4404));
+  check("PROJECT far point Z", 200, (uint16_t)getWord(0x4504));
+
+  static const int16_t faces[] = {3, 0x4700, 0x4800, 0x4900, 0x4A00};
+  static const int16_t faceList[] = {0, 2, 4, 0, 4, 2, 0, 2, 6};
+  static const int16_t fx[] = {10, 20, 10, -32768}, fy[] = {10, 10, 20, 0};
+  putWords(0x4600, faces, 5);
+  putWords(0x4700, faceList, 9);
+  putWords(0x4800, fx, 4);
+  putWords(0x4900, fy, 4);
+  memset(&V(0x4A00), 0x55, 3);
+  gpuCall(0x03, 0x4600);
+  check("FACES clockwise is shown", 0xFF, V(0x4A00));
+  check("FACES anticlockwise is hidden", 0, V(0x4A01));
+  check("FACES behind is hidden", 0, V(0x4A02));
+
+  static const int16_t rectX[] = {10, 20, 20, 10, 15}, rectY[] = {10, 10, 15, 15, 40};
+  static const int16_t polys[] = {(7 << 12) | 0xA0 | 4, 0, 0, 2, 4, 6, (5 << 12) | 3, 1, 0, 2, 8};
+  int16_t fill[]               = {2, 0x4700, 0x4800, 0x4900, 0x4A00, 0, 0, 0, 255, 191, 0};
+  clearVram();
+  putWords(0x4700, polys, sizeof(polys) / 2);
+  putWords(0x4800, rectX, 5);
+  putWords(0x4900, rectY, 5);
+  V(0x4A00) = 0xFF;
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL rectangle inside", 11 * 6, countColour(g7, 10, 10, 20, 15, 0xA7));
+  check("FILL rectangle edges", 0, pixGet(g7, 9, 12) | pixGet(g7, 21, 12) | pixGet(g7, 15, 9) | pixGet(g7, 15, 16));
+  check("FILL skips a hidden face", 0, countColour(g7, 0, 16, 40, 45, 5));
+
+  fill[4] = 0;
+  clearVram();
+  putWords(0x4700, polys, sizeof(polys) / 2);
+  putWords(0x4800, rectX, 5);
+  putWords(0x4900, rectY, 5);
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL with no flags draws every polygon", 1, countColour(g7, 0, 16, 40, 45, 5) > 0);
+
+  fill[0] = 1;
+  fill[6] = 12;
+  fill[7] = 11;
+  fill[8] = 18;
+  fill[9] = 13;
+  clearVram();
+  putWords(0x4700, polys, sizeof(polys) / 2);
+  putWords(0x4800, rectX, 5);
+  putWords(0x4900, rectY, 5);
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL clipped to the box", 7 * 3, countColour(g7, 0, 0, 40, 45, 0xA7));
+  check("FILL clipped corner", 0xA7, pixGet(g7, 12, 11));
+
+  fill[5]  = 0;
+  fill[6]  = 0;
+  fill[7]  = 0;
+  fill[8]  = 255;
+  fill[9]  = 191;
+  fill[10] = 3;
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  clearVram();
+  putWords(0x4700, polys, sizeof(polys) / 2);
+  putWords(0x4800, rectX, 5);
+  putWords(0x4900, rectY, 5);
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL by XOR", 11 * 6, countColour(g7, 10, 10, 20, 15, 0xA7));
+  gpuCall(0x04, 0x4100);
+  check("FILL by XOR twice undoes it", 0, countColour(g7, 10, 10, 20, 15, 0xA7));
+
+  setMode(g4);
+  static const int16_t oddX[] = {11, 20, 20, 11};
+  fill[10] = 0;
+  clearVram();
+  putWords(0x4700, polys, 6);
+  putWords(0x4800, oddX, 4);
+  putWords(0x4900, rectY, 4);
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL in G4 inside", 10 * 6, countColour(g4, 11, 10, 20, 15, 7));
+  check("FILL in G4 leaves the odd neighbours", 0, pixGet(g4, 10, 12) | pixGet(g4, 21, 12));
+
+  static const int16_t solid[] = {(7 << 12) | 4, 0, 0, 2, 4, 6}, leftX[] = {-5, 4, 4, -5};
+  int16_t wide[]               = {1, 0x4700, 0x4800, 0x4900, 0, 0, -100, 0, 255, 191, 0};
+  clearVram();
+  putWords(0x4700, solid, 6);
+  putWords(0x4800, leftX, 4);
+  putWords(0x4900, rectY, 4);
+  putWords(0x4100, wide, sizeof(wide) / 2);
+  gpuCall(0x04, 0x4100);
+  check("FILL past the left edge stops at it", 5 * 6, countColour(g4, 0, 10, 4, 15, 7));
+  check("FILL past the left edge draws nothing else", 5 * 6, countColour(g4, 0, 0, 255, 127, 7));
+  setMode(g7);
+
+  static const int16_t plot[] = {3, 0x4800, 0x4900, 0x4A00, 9, 0, 0, 0, 255, 191, 0};
+  static const int16_t px[] = {5, 300, -32768}, py[] = {5, 5, 6};
+  clearVram();
+  putWords(0x4100, plot, sizeof(plot) / 2);
+  putWords(0x4800, px, 3);
+  putWords(0x4900, py, 3);
+  V(0x4A00) = 3;
+  gpuCall(0x06, 0x4100);
+  check("POINTS colour table", 3, pixGet(g7, 5, 5));
+  check("POINTS clipped and behind", 1, countColour(g7, 0, 0, 255, 8, 0) == 256 * 9 - 1);
+  putWords(0x4106, (const int16_t[]){0}, 1);
+  gpuCall(0x06, 0x4100);
+  check("POINTS one colour", 9, pixGet(g7, 5, 5));
+
+  static uint8_t separate[PICO9918_VRAM_BYTES];
+  static const int16_t chainList[] = {0x04, 0x4100, 0x00C0, 0x4300, 0x05, 0x4400, 0x06, 0x4200, 0};
+  static const int16_t chainPlot[] = {1, 0x4800, 0x4900, 0, 12, 0, 0, 0, 255, 191, 0};
+  fill[0] = 1;
+  clearVram();
+  putWords(0x4700, polys, sizeof(polys) / 2);
+  putWords(0x4800, rectX, 5);
+  putWords(0x4900, rectY, 5);
+  putWords(0x4100, fill, sizeof(fill) / 2);
+  putWords(0x4200, chainPlot, sizeof(chainPlot) / 2);
+  putWords(0x4400, chainList, sizeof(chainList) / 2);
+  gpuCall(0x04, 0x4100);
+  gpuCall(0x06, 0x4200);
+  memcpy(separate, tms9918->vram.bytes, sizeof(separate));
+  memset(tms9918->vram.bytes, 0, 0x4000);
+  memset(tms9918->vram.bytes + 0x10000, 0, 0x4000);
+  gpuCall(0x05, 0x4400);
+  memset(&tms9918->vram.bytes[0x4000], 0, 0x40);
+  memset(&separate[0x4000], 0, 0x40);
+  check("CHAIN matches its functions run one by one", 0, memcmp(separate, tms9918->vram.bytes, sizeof(separate)) != 0);
+  check("CHAIN drew", 11 * 6 - 1, countColour(g7, 10, 10, 20, 15, 0xA7));
+
+  reg(57, 0);
+}
+
 #define PROBE (pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_PROBE])
 
 static void mde1Probe(void)
@@ -810,6 +1260,63 @@ static void mde1Disabled(void)
   MDE1 = PICO9918_MDE1_ACTIVE_HIGH;
 }
 
+static void bitmapLayer(void)
+{
+  scope = "F18A bitmap layer";
+  reg(57, 0);
+  reg(57, PICO9918_R57_UNLOCK);
+  reg(57, PICO9918_R57_UNLOCK);
+  check("unlocked as the F18A", 1, PICO9918_UNLOCKED(tms9918) && !tms9918->v9938Hybrid);
+
+  reg(31, PICO9918_R31_BML_ENABLE);
+  reg(32, 0x40);
+  reg(35, 64);
+  reg(36, 32);
+
+  clearVram();
+  const uint8_t hmmv[14] = {0, 0, 0, 0, 2, 0, 3, 0, 10, 0, 2, 0, 0x03, 0};
+  gpuCommand(hmmv, HMMV);
+  check("HMMV first byte", 0x0F, V(0x1000 + 3 * 16));
+  check("HMMV middle", 0xFF, V(0x1000 + 3 * 16 + 1));
+  check("HMMV last byte", 0xFF, V(0x1000 + 4 * 16 + 2));
+  check("HMMV ends", 0x00, V(0x1000 + 4 * 16 + 3));
+  check("HMMV row above", 0x00, V(0x1000 + 2 * 16 + 1));
+
+  clearVram();
+  const uint8_t right[14] = {0, 0, 0, 0, 60, 0, 31, 0, 10, 0, 3, 0, 0x02, 0};
+  gpuCommand(right, HMMV);
+  check("clipped at the layer's right", 0xAA, V(0x1000 + 31 * 16 + 15));
+  check("not into the next row", 0x00, V(0x1000 + 32 * 16));
+  check("clipped at the layer's bottom", 0x00, V(0x1000 + 32 * 16 + 15));
+
+  clearVram();
+  const uint8_t line[14] = {0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0x01, 0};
+  gpuCommand(line, 0x10);
+  check("line, 2bpp", 0x5555, (V(0x1000) << 8) | V(0x1001));
+  check("line ends", 0x00, V(0x1002));
+
+  clearVram();
+  const uint8_t offLeft[14] = {0xF6, 0xFF, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0x01, 0};
+  gpuCommand(offLeft, 0x10);
+  check("line from off the left starts at the edge", 0x5555, (V(0x1000) << 8) | V(0x1001));
+  check("and does not wrap to the right", 0x00, V(0x1002) | V(0x100F));
+
+  reg(31, PICO9918_R31_BML_ENABLE | PICO9918_R31_BML_FAT);
+  clearVram();
+  const uint8_t fat[14] = {0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 0, 0, 0x0A, 0};
+  gpuCommand(fat, 0x10);
+  check("line, fat 4bpp", 0xAAAA, (V(0x1000 + 16) << 8) | V(0x1000 + 17));
+
+  reg(57, 0);
+  clearVram();
+  memcpy(&tms9918->vram.bytes[0x4000], GPU_CMD_PROGRAM, sizeof(GPU_CMD_PROGRAM));
+  memcpy(&tms9918->vram.bytes[0x4020], fat, 14);
+  tms9918->vram.bytes[0x403E] = 0x10;
+  PICO9918_DMA_PORTS(tms9918)[PICO9918_MAP_V9938_CMD_TRIGGER - 0x8000] = 0x10;
+  pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY);
+  check("locked, the trigger draws nothing", 0x00, V(0x1000 + 16));
+}
+
 int main(void)
 {
   pico9918_init();
@@ -834,6 +1341,9 @@ int main(void)
   planar();
   expansion();
   control();
+  hybrid();
+  gpuFunctions();
+  bitmapLayer();
 
   if (failures)
   {

@@ -391,6 +391,10 @@ struct pico9918_s
 #endif
 
   bool scanlineHasSprites;
+#if PICO9918_V9938_BASE
+  uint8_t v9938HybridKey; /* R#57 steps towards the hybrid: the key, then each unlock value */
+  uint8_t v9938Hybrid;    /* the GPU runs beside the V9938, which stays the base's personality */
+#endif
 
 #if PICO9918_BUILD_LAYER_MASK
   uint32_t suppress; /* PICO9918_SUPPRESS_* - read through PICO9918_DRAWS */
@@ -611,6 +615,7 @@ void pico9918_v9938_text2_blink(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 uint8_t pico9918_v9938_sprites(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 
 void pico9918_v9938_cmd_write(PICO9918_INST_ARG uint8_t reg, uint8_t value);
+void pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_cmd_status_read(PICO9918_INST_ARG uint8_t reg);
 #endif
 
