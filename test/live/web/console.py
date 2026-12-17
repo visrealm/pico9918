@@ -41,8 +41,9 @@ import results
 import suite.scenes as scenes
 from live9918 import (PIXELS_X, board_args, open_board, png_bytes, reference,
                       rgb_palette, unpack_nibbles)
-from suite.scenes import (PICO9918_CONF_DIAG_ADDRESS, PICO9918_CONF_DIAG_PALETTE, PICO9918_CONF_DIAG_PERFORMANCE,
-                    PICO9918_CONF_DIAG_REGISTERS)
+from suite.scenes import (PICO9918_CONF_DIAG_ADDRESS, PICO9918_CONF_DIAG_CONFIG, PICO9918_CONF_DIAG_PALETTE,
+                          PICO9918_CONF_DIAG_PERFORMANCE,
+                          PICO9918_CONF_DIAG_REGISTERS)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "console.html")
@@ -105,16 +106,18 @@ CONTROLS = [
     # take a scene over budget, which the dropped-row count then reports.
     ("Diagnostics", [
         (PICO9918_CONF_DIAG_REGISTERS, 0x01, "bit", "Registers", {"conf": True}),
+        (PICO9918_CONF_DIAG_CONFIG, 0x01, "bit", "Config", {"conf": True}),
         (PICO9918_CONF_DIAG_PERFORMANCE, 0x01, "bit", "Performance", {"conf": True}),
         (PICO9918_CONF_DIAG_PALETTE, 0x01, "bit", "Palette", {"conf": True}),
         (PICO9918_CONF_DIAG_ADDRESS, 0x01, "bit", "Address", {"conf": True}),
     ]),
 ]
 
-# The four panel flags, per src/config.h. PICO9918_CONF_DIAG itself is not here: the
+# The five panel flags, per src/config.h. PICO9918_CONF_DIAG itself is not here: the
 # firmware recomputes it from these whenever the configuration is marked dirty,
 # which is the same path the configurator takes.
-DIAG_CONF = (PICO9918_CONF_DIAG_REGISTERS, PICO9918_CONF_DIAG_PERFORMANCE, PICO9918_CONF_DIAG_PALETTE, PICO9918_CONF_DIAG_ADDRESS)
+DIAG_CONF = (PICO9918_CONF_DIAG_REGISTERS, PICO9918_CONF_DIAG_CONFIG, PICO9918_CONF_DIAG_PERFORMANCE,
+             PICO9918_CONF_DIAG_PALETTE, PICO9918_CONF_DIAG_ADDRESS)
 
 # Groups that belong beside the picture rather than in the grid of scene controls
 # below it: these two change what the board *reports*, not what it draws.

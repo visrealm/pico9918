@@ -57,5 +57,6 @@ diagMenu: PROCEDURE
     FOR I = PICO9918_CONF_DIAG_REGISTERS TO PICO9918_CONF_DIAG_ADDRESS
         IF savedConfigValues(I) <> tempConfigValues(I) THEN g_diagDirty = TRUE
     NEXT I
+    IF savedConfigValues(PICO9918_CONF_DIAG_CONFIG) <> tempConfigValues(PICO9918_CONF_DIAG_CONFIG) THEN g_diagDirty = TRUE
 
     END

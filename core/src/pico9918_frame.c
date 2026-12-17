@@ -424,6 +424,7 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
       {
         tms9918->config[PICO9918_CONF_DIAG]             = true;
         tms9918->config[PICO9918_CONF_DIAG_REGISTERS]   = true;
+        tms9918->config[PICO9918_CONF_DIAG_CONFIG]      = true;
         tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE] = true;
         tms9918->config[PICO9918_CONF_DIAG_PALETTE]     = false;
         tms9918->config[PICO9918_CONF_DIAG_ADDRESS]     = true;
@@ -528,8 +529,8 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
   if (tms9918->config[PICO9918_CONF_DIAG] && PICO9918_HAS(tms9918, PICO9918_FEAT_OVERLAY))
   {
     PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
-    pico9918_diag_render(PICO9918_INST y + pico9918_v_border_impl(PICO9918_INST_ONLY),
-                         params->vVirtualPixels, pixels);
+    pico9918_diag_render_span(PICO9918_INST y + pico9918_v_border_impl(PICO9918_INST_ONLY),
+                              params->vVirtualPixels, pixels, leftBorder, leftBorder + TMS9918_PIXELS_X);
   }
 
   PICO9918_LINE_NOTE_TIME(y, PICO9918_HOST_TIME_US() - lineStart);

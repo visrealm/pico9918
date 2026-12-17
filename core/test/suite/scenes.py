@@ -42,17 +42,18 @@ from suite.access.vdp import VRAM_REGISTERS
 
 VRAM_SIZE = 0x4000
 # config.h's own indices for the diagnostic overlay. The performance panel is the
-# one perf.py's numbers come from; CONF_DIAG_PANELS is all five, which is what the
+# one perf.py's numbers come from; CONF_DIAG_PANELS is all six, which is what the
 # firmware turns on itself once the splash is done - and what has to be *cleared*,
-# because clearing only the master flag left the four panel flags at whatever
+# because clearing only the master flag left the five panel flags at whatever
 # stored config held.
 PICO9918_CONF_DIAG = 16
 PICO9918_CONF_DIAG_REGISTERS = 17
 PICO9918_CONF_DIAG_PERFORMANCE = 18
 PICO9918_CONF_DIAG_PALETTE = 19
 PICO9918_CONF_DIAG_ADDRESS = 20
+PICO9918_CONF_DIAG_CONFIG = 23
 CONF_DIAG_PANELS = (PICO9918_CONF_DIAG, PICO9918_CONF_DIAG_REGISTERS, PICO9918_CONF_DIAG_PERFORMANCE,
-                    PICO9918_CONF_DIAG_PALETTE, PICO9918_CONF_DIAG_ADDRESS)
+                    PICO9918_CONF_DIAG_PALETTE, PICO9918_CONF_DIAG_ADDRESS, PICO9918_CONF_DIAG_CONFIG)
 
 # Layout shared by GM1, MCM, T40 and T80. Name tables sit in 4KB blocks because
 # the vertical page swap is `addr ^ 0x800` and the horizontal one `addr ^ 0x400`,

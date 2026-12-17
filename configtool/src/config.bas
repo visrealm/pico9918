@@ -30,6 +30,7 @@ resetOptions: PROCEDURE
     FOR I = PICO9918_CONF_DIAG TO PICO9918_CONF_DIAG_ADDRESS
         IF tempConfigValues(I) <> savedConfigValues(I) THEN g_diagDirty = TRUE
     NEXT I
+    IF tempConfigValues(PICO9918_CONF_DIAG_CONFIG) <> savedConfigValues(PICO9918_CONF_DIAG_CONFIG) THEN g_diagDirty = TRUE
 
     GOSUB recomputeVideoDirty
 

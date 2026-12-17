@@ -47,8 +47,8 @@ IntString renderTimePerScanlineStr = {0};
 IntString temperatureStr           = {0};
 IntString gpuPctStr                = {0};
 #if PICO9918_V9938_BASE
-static bool cmdRow;
-static uint32_t cmdProduced, cmdBusy;
+IntString cmdPctStr = {0};
+static uint32_t cmdProduced, cmdBusy, cmdGpuUs;
 #endif
 IntString clockMhzStr              = {0};
 IntString modeStr                  = {0};
@@ -207,6 +207,9 @@ void PICO9918_IN_FLASH_FUNC(pico9918_diag_init)(void)
 
   clear(&frameTimeStr);
   clear(&gpuPctStr);
+#if PICO9918_V9938_BASE
+  clear(&cmdPctStr);
+#endif
 #if PICO9918_DIAG_GPU_FRAME_COUNTER
   clear(&gpuFrameStr);
 #endif
@@ -313,11 +316,17 @@ void pico9918_diag_update(PICO9918_INST_ARG uint32_t frameCount)
       float gpuPct = (pico9918_gpu_time(totalTime) / (float)totalTime) * 100.0f;
 #if PICO9918_V9938_BASE
       const uint32_t busy = tms9918->v9938.cmd.busy, produced = tms9918->v9938.cmd.produced;
-      cmdRow = PICO9918_V9938_ACTIVE(tms9918);
-      if (cmdRow && produced != cmdProduced)
-        gpuPct = (busy - cmdBusy) * 100.0f / (float)(produced - cmdProduced);
+#if PICO9918_GPU_BUDGETED
+      const uint32_t gpuUs = (uint32_t)(tms9918->gpuCmdCharged / 16000);
+#else
+      const uint32_t gpuUs = tms9918->v9938.gpuCmdUs;
+#endif
+      float cmdPct         = (gpuUs - cmdGpuUs) * 100.0f / (float)totalTime;
+      if (produced != cmdProduced) cmdPct += (busy - cmdBusy) * 100.0f / (float)(produced - cmdProduced);
+      flt2Str(cmdPct, 4, &cmdPctStr);
       cmdProduced = produced;
       cmdBusy     = busy;
+      cmdGpuUs    = gpuUs;
 #endif
       flt2Str(gpuPct, 4, &gpuPctStr);
       pico9918_gpu_reset_time();
@@ -361,8 +370,17 @@ void pico9918_diag_update(PICO9918_INST_ARG uint32_t frameCount)
   }
 }
 
-int pico9918_diag_render_text(uint16_t scanline, const char* text, uint16_t x, uint16_t y, PICO9918_PIXEL_T fg,
-                           PICO9918_PIXEL_T* pixels)
+/* ink words [activeLo, activeHi) hold the picture; the rest of the line is border, darkened once into borderInk */
+static PICO9918_INK_T borderInk;
+static uint32_t activeLo, activeHi;
+
+PICO9918_INLINE bool overBorder(uint32_t word, uint32_t words)
+{
+  return word >= activeHi || word + words <= activeLo;
+}
+
+static int renderText(uint16_t scanline, const char* text, uint16_t x, uint16_t y, PICO9918_PIXEL_T fg,
+                      PICO9918_PIXEL_T* pixels)
 {
   const int fontY = scanline - y;
   if (fontY < 0 || fontY >= PICO9918_DIAG_CHAR_HEIGHT) return x;
@@ -371,19 +389,32 @@ int pico9918_diag_render_text(uint16_t scanline, const char* text, uint16_t x, u
   const uint8_t* __restrict fontRow = font + fontY * FONT_CHARS - FONT_FIRST;
   const uint8_t* __restrict s       = (const uint8_t*)text;
   const PICO9918_INK_T ink            = PICO9918_INK_FILL(fg);
+  PICO9918_INK_T* const base          = (PICO9918_INK_T*)pixels;
   PICO9918_INK_T* p                   = (PICO9918_INK_T*)(pixels + x);
   uint32_t c;
   while ((c = *s++) != 0)
   {
     /* the background comes from the one mask: half the table and one load fewer */
     const PICO9918_INK_T* __restrict m = glyphMask[fontRow[c]];
-    for (int w = 0; w < INK_WORDS; ++w)
+    if (overBorder(p - base, INK_WORDS))
     {
-      p[w] = (ink & m[w]) | (PICO9918_INK_DARKEN(p[w]) & ~m[w]);
+      for (int w = 0; w < INK_WORDS; ++w) p[w] = (ink & m[w]) | (borderInk & ~m[w]);
+    }
+    else
+    {
+      for (int w = 0; w < INK_WORDS; ++w) p[w] = (ink & m[w]) | (PICO9918_INK_DARKEN(p[w]) & ~m[w]);
     }
     p += INK_WORDS;
   }
   return (PICO9918_PIXEL_T*)p - pixels;
+}
+
+int pico9918_diag_render_text(uint16_t scanline, const char* text, uint16_t x, uint16_t y, PICO9918_PIXEL_T fg,
+                           PICO9918_PIXEL_T* pixels)
+{
+  activeLo = 0;
+  activeHi = UINT32_MAX;
+  return renderText(scanline, text, x, y, fg, pixels);
 }
 
 
@@ -391,7 +422,7 @@ int pico9918_diag_render_text(uint16_t scanline, const char* text, uint16_t x, u
 PICO9918_INLINE int renderRow(uint16_t row, const char* text, uint16_t x, PICO9918_PIXEL_T fg,
                             PICO9918_PIXEL_T* pixels)
 {
-  return pico9918_diag_render_text(row, text, x, 0, fg, pixels);
+  return renderText(row, text, x, 0, fg, pixels);
 }
 
 
@@ -418,10 +449,20 @@ void pico9918_diag_update_render_time(uint32_t renderTime, uint32_t frameTime)
 static int backgroundPixels(int xPos, int count, PICO9918_PIXEL_T* pixels)
 {
   PICO9918_INK_T* p = (PICO9918_INK_T*)(pixels + xPos);
-  for (int i = count / PICO9918_INK_PIXELS; i > 0; --i)
+  const int words   = count / PICO9918_INK_PIXELS;
+  if (words <= 0) return xPos + count;
+
+  if (overBorder(xPos / PICO9918_INK_PIXELS, words))
   {
-    *p = PICO9918_INK_DARKEN(*p);
-    ++p;
+    for (int i = words; i > 0; --i) *p++ = borderInk;
+  }
+  else
+  {
+    for (int i = words; i > 0; --i)
+    {
+      *p = PICO9918_INK_DARKEN(*p);
+      ++p;
+    }
   }
   return xPos + count;
 }
@@ -446,108 +487,109 @@ static void renderLeft(const char* label, IntString* val, const char* units, uin
   xPos          = renderRow(row, label, xPos, labelColor, pixels);
   xPos          = renderNum(row, val, xPos, valueColor, pixels);
   xPos          = renderRow(row, units, xPos, unitsColor, pixels);
-  xPos          = backgroundPixels(xPos, 102 - xPos, pixels);
+  xPos          = backgroundPixels(xPos, 96 - xPos, pixels);
 }
 
 static void diagHwVer(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("HWVER : ", &hwVerStr, "", row, pixels);
+  renderLeft("HWVER :", &hwVerStr, "", row, pixels);
 }
 
 static void diagFwVer(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("FWVER : ", &fwVerStr, "", row, pixels);
+  renderLeft("FWVER :", &fwVerStr, "", row, pixels);
 }
 
 static void diagRenderTime(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("FRAME : ", &frameTimeStr, "&S", row, pixels);
+  renderLeft("FRAME :", &frameTimeStr, "&S", row, pixels);
 }
 
 static void diagScanlineRenderTime(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("RENDER: ", &renderTimePerScanlineStr, "US", row, pixels);
+  renderLeft("RENDER:", &renderTimePerScanlineStr, "US", row, pixels);
 }
 
 static void diagGpuTime(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-#if PICO9918_V9938_BASE
-  if (cmdRow)
-  {
-    renderLeft("CMD   : ", &gpuPctStr, "%", row, pixels);
-    return;
-  }
-#endif
-  renderLeft("GPU   : ", &gpuPctStr, "%", row, pixels);
+  renderLeft("GPU   :", &gpuPctStr, "%", row, pixels);
 }
+
+#if PICO9918_V9938_BASE
+static void diagCmdTime(uint16_t row, PICO9918_PIXEL_T* pixels)
+{
+  renderLeft("CMD   :", &cmdPctStr, "%", row, pixels);
+}
+#endif
 
 #if PICO9918_DIAG_GPU_FRAME_COUNTER
 static void diagGpuFrames(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("GPU FR: ", &gpuFrameStr, "", row, pixels);
+  renderLeft("GPU FR:", &gpuFrameStr, "", row, pixels);
 }
 #endif
 
 static void diagFPS(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("FPS   : ", &fpsStr, "FPS", row, pixels);
+  renderLeft("FPS   :", &fpsStr, "FPS", row, pixels);
 }
 
 static void diagTemp(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("TEMP  : ", &temperatureStr, "^C", row, pixels);
+  renderLeft("TEMP  :", &temperatureStr, "^C", row, pixels);
 }
 
 static void diagOutput(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("OUTPUT: ", &outputStr, outputUnitsStr, row, pixels);
+  renderLeft("OUTPUT:", &outputStr, outputUnitsStr, row, pixels);
 }
 
 static void diagClock(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("CLOCK : ", &clockMhzStr, "MHZ", row, pixels);
+  renderLeft("CLOCK :", &clockMhzStr, "MHZ", row, pixels);
 }
 
 static void diagNameTab(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("NAME  : >", &nameTabStr, "", row, pixels);
+  renderLeft("NAME  :>", &nameTabStr, "", row, pixels);
 }
 
 static void diagColorTab(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("COLOR : >", &colorTabStr, "", row, pixels);
+  renderLeft("COLOR :>", &colorTabStr, "", row, pixels);
 }
 
 static void diagPattTab(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("PATT  : >", &pattTabStr, "", row, pixels);
+  renderLeft("PATT  :>", &pattTabStr, "", row, pixels);
 }
 
 static void diagSprAttrTab(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("SP ATR: >", &sprAttTabStr, "", row, pixels);
+  renderLeft("SP ATR:>", &sprAttTabStr, "", row, pixels);
 }
 
 static void diagSprPattTab(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("SP PAT: >", &sprPattTabStr, "", row, pixels);
+  renderLeft("SP PAT:>", &sprPattTabStr, "", row, pixels);
 }
 
 static void diagMode(uint16_t row, PICO9918_PIXEL_T* pixels)
 {
-  renderLeft("MODE  : ", &modeStr, "", row, pixels);
+  renderLeft("MODE  :", &modeStr, "", row, pixels);
 }
 
 typedef void (*DiagPtr)(uint16_t, PICO9918_PIXEL_T*);
 
-static DiagPtr const performanceDiags[] = {&diagHwVer,
-                                           &diagFwVer,
-                                           &diagClock,
-                                           &diagOutput,
-                                           &diagRenderTime,
+static DiagPtr const configDiags[] = {&diagHwVer, &diagFwVer, &diagClock, &diagOutput};
+
+static DiagPtr const performanceDiags[] = {&diagRenderTime,
                                            &diagScanlineRenderTime,
                                            &diagFPS,
                                            &diagGpuTime,
+#if PICO9918_V9938_BASE
+                                           &diagCmdTime,
+#endif
 #if PICO9918_DIAG_GPU_FRAME_COUNTER
                                            &diagGpuFrames,
 #endif
@@ -556,9 +598,10 @@ static DiagPtr const performanceDiags[] = {&diagHwVer,
 static DiagPtr const addressDiags[] = {&diagMode,    &diagNameTab,    &diagColorTab,
                                        &diagPattTab, &diagSprAttrTab, &diagSprPattTab};
 
-/* every row either group can claim, plus the blank one each leaves after it */
-static DiagPtr leftDiags[sizeof(performanceDiags) / sizeof(performanceDiags[0]) +
-                         sizeof(addressDiags) / sizeof(addressDiags[0]) + 2] = {0};
+/* every row any group can claim, plus the blank one each leaves after it */
+static DiagPtr leftDiags[sizeof(configDiags) / sizeof(configDiags[0]) +
+                         sizeof(performanceDiags) / sizeof(performanceDiags[0]) +
+                         sizeof(addressDiags) / sizeof(addressDiags[0]) + 3] = {0};
 static int leftDiagRows                                                      = 0;
 
 void pico9918_diag_config_updated(PICO9918_INST_ONLY_ARG)
@@ -566,6 +609,12 @@ void pico9918_diag_config_updated(PICO9918_INST_ONLY_ARG)
   memset(leftDiags, 0, sizeof(leftDiags));
 
   leftDiagRows = 0;
+
+  if (tms9918->config[PICO9918_CONF_DIAG_CONFIG])
+  {
+    for (int j = 0; j < sizeof(configDiags) / sizeof(void*); ++j) leftDiags[leftDiagRows++] = configDiags[j];
+    leftDiagRows++;
+  }
 
   if (tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE])
   {
@@ -580,51 +629,47 @@ void pico9918_diag_config_updated(PICO9918_INST_ONLY_ARG)
   }
 }
 
-static void renderPalette(PICO9918_INST_ARG int y, uint32_t vVirtualPixels, PICO9918_PIXEL_T* pixels)
+static void renderPalette(PICO9918_INST_ARG int row, PICO9918_PIXEL_T* pixels)
 {
-  int row = y % 6;
-
-  uint8_t palette = (y - (vVirtualPixels - 24)) / 6;
-  if (palette < 4)
+  uint32_t* pix32 = (uint32_t*)pixels + renderRow(row, "PAL:", leftXPos, labelColor, pixels) / 2;
+  for (int c = 0; c < 64; ++c)
   {
-    char buf[] = "PALETTE 0:";
-    buf[8]     = '0' + palette;
-    renderRow(row, buf, leftXPos, labelColor, pixels);
-    uint32_t xPos = 32;
-    if (row < 5)
-    {
-      for (int c = 0; c < 16; ++c)
-      {
-        /* WARNING: the trailing `& 0xfff` is load-bearing, so do not swap this for pico9918_palette_lut.
-           The LUT replicates green into bits 15-12, and the RP2040 CRT-dim path shifts the pixel pair
-           right UNMASKED, landing bit 12 in blue's MSB. */
-        uint32_t color = PICO9918_PRAM(tms9918)[palette * 16 + c] & 0xFF0F;
-        color |= (color & 0xf000) >> 8;
-        color &= 0xfff;
-
-        /* two 16-bit pixels per 32-bit store, so 15 stores cover the 30-pixel swatch */
-        color |= color << 16;
-        uint32_t* pix32 = (uint32_t*)pixels;
-        for (int i = 0; i < 15; ++i)
-        {
-          pix32[xPos++] = color;
-        }
-        xPos++;
-      }
-    }
+    /* WARNING: the trailing `& 0xfff` is load-bearing, so do not swap this for pico9918_palette_lut.
+       The LUT replicates green into bits 15-12, and the RP2040 CRT-dim path shifts the pixel pair
+       right UNMASKED, landing bit 12 in blue's MSB. */
+    uint32_t color = PICO9918_PRAM(tms9918)[c] & 0xFF0F;
+    color |= (color & 0xf000) >> 8;
+    color &= 0xfff;
+    if (row == 5) color = 0;
+    const uint32_t pair = color | (color << 16);
+    *pix32++            = pair;
+    *pix32++            = pair;
+    *pix32++            = pair;
+    *pix32++            = color;
   }
 }
 
 
 void pico9918_diag_render(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPixels, PICO9918_PIXEL_T* pixels)
 {
+  pico9918_diag_render_span(PICO9918_INST y, vVirtualPixels, pixels, 0, 0);
+}
+
+void pico9918_diag_render_span(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPixels, PICO9918_PIXEL_T* pixels,
+                               uint32_t lo, uint32_t hi)
+{
   /* line 0 has no row above it, and the subtraction below would wrap it to 65535 */
   if (y == 0) return;
   y -= 1; // vertical border
 
+  activeLo  = lo;
+  activeHi  = hi;
+  borderInk = PICO9918_INK_DARKEN(*(const PICO9918_INK_T*)pixels);
+
   // palette
-  if (tms9918->config[PICO9918_CONF_DIAG_PALETTE] && (y > ((int)vVirtualPixels - 27)))
-    renderPalette(PICO9918_INST y + 2, vVirtualPixels, pixels);
+  const int paletteRow = (int)y + 20 - (int)vVirtualPixels;
+  if (tms9918->config[PICO9918_CONF_DIAG_PALETTE] && paletteRow >= 0 && paletteRow < 6)
+    renderPalette(PICO9918_INST paletteRow, pixels);
 
   const unsigned diagRow6 = (unsigned)y / 6u;
   int diagRow             = (int)diagRow6;

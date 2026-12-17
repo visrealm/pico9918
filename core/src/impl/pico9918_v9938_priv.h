@@ -107,6 +107,7 @@ typedef struct
   uint8_t raw[7];           /**< R#0-R#6 as written, while narrow */
   uint32_t lineCredit;      /**< frame ticks each rendered line gives the command engine */
   pico9918_v9938_cmd_t cmd; /**< the command engine */
+  uint32_t gpuCmdUs;        /**< microseconds the GPU's own commands have taken, for CMD% */
 } pico9918_v9938_t;
 
 #endif

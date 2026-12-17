@@ -15,7 +15,7 @@ CONST MENU_COUNT_MAIN       = 10
 CONST MENU_DATA_COUNT_MAIN  = MENU_COUNT_MAIN + 1
 CONST MENU_COUNT_POPUP      = 2
 CONST MENU_COUNT_INFO       = 1
-CONST MENU_COUNT_DIAG       = 5
+CONST MENU_COUNT_DIAG       = 6
 CONST MENU_COUNT_PALETTE    = 2
 CONST MENU_COUNT_VIDEO      = 6
 
@@ -86,6 +86,7 @@ configMenuData:
 
     ' Diagnostics submenu - MENU_OFFSET_DIAG, MENU_COUNT_DIAG
     DATA BYTE PICO9918_CONF_DIAG_REGISTERS,   "Registers       ", OPT_OFFSET_ONOFF,   OPT_COUNT_ONOFF,   "      Show VDP registers        "
+    DATA BYTE PICO9918_CONF_DIAG_CONFIG,      "Configuration   ", OPT_OFFSET_ONOFF,   OPT_COUNT_ONOFF,   "       Show configuration       "
     DATA BYTE PICO9918_CONF_DIAG_PERFORMANCE, "Performance     ", OPT_OFFSET_ONOFF,   OPT_COUNT_ONOFF,   "     Show performance data      "
     DATA BYTE PICO9918_CONF_DIAG_ADDRESS,     "Addresses       ", OPT_OFFSET_ONOFF,   OPT_COUNT_ONOFF,   "      Show VRAM addresses       "
     DATA BYTE PICO9918_CONF_DIAG_PALETTE,     "Palette         ", OPT_OFFSET_ONOFF,   OPT_COUNT_ONOFF,   "         Show palettes          "

@@ -133,6 +133,10 @@ extern "C"
   void pico9918_diag_render(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPixels,
                             PICO9918_PIXEL_T* pixels);
 
+  /** as pico9918_diag_render, for a line whose ink words [lo, hi) are picture rather than border */
+  void pico9918_diag_render_span(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPixels, PICO9918_PIXEL_T* pixels,
+                                 uint32_t lo, uint32_t hi);
+
 #ifdef __cplusplus
 }
 #endif

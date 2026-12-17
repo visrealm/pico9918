@@ -1254,6 +1254,9 @@ void PICO9918_IN_FLASH_FUNC(pico9918_v9938_cmd_gpu)(PICO9918_INST_ONLY_ARG)
   const bool layer = PICO9918_UNLOCKED(tms9918);
   if (!(layer || (tms9918->v9938Hybrid && PICO9918_V9938_ACTIVE(tms9918))) || IS_TRANSFER(value >> 4)) return;
 
+#if !PICO9918_GPU_BUDGETED
+  const uint32_t start = PICO9918_HOST_TIME_US();
+#endif
   GPU_COST(COST_CALL, 1);
   if (value == GPU_EXT_INFO)
   {
@@ -1282,6 +1285,9 @@ void PICO9918_IN_FLASH_FUNC(pico9918_v9938_cmd_gpu)(PICO9918_INST_ONLY_ARG)
       swapBlockWords(r);
     }
   }
+#if !PICO9918_GPU_BUDGETED
+  tms9918->v9938.gpuCmdUs += PICO9918_HOST_TIME_US() - start;
+#endif
 }
 
 /** \brief run the block's command \p value to the end, at once */

@@ -535,6 +535,10 @@
                     <input type="checkbox" id="diagRegisters" name="diagRegisters">
                 </div>
                 <div class="form-group">
+                    <label for="diagConfig">Show Configuration</label>
+                    <input type="checkbox" id="diagConfig" name="diagConfig">
+                </div>
+                <div class="form-group">
                     <label for="diagPerformance">Show Performance</label>
                     <input type="checkbox" id="diagPerformance" name="diagPerformance">
                 </div>
@@ -652,6 +656,7 @@
         const PICO9918_CONF_DIAG_PERFORMANCE = 18;
         const PICO9918_CONF_DIAG_PALETTE = 19;
         const PICO9918_CONF_DIAG_ADDRESS = 20;
+        const PICO9918_CONF_DIAG_CONFIG = 23;
         const PICO9918_CONF_PALETTE_IDX_0 = 128;
 
         // ---------------------------------------------------------------------
@@ -884,6 +889,7 @@
             document.getElementById('vdpDevice').value = '0';
             document.getElementById('vdpBase').value = '0';
             document.getElementById('diagRegisters').checked = false;
+            document.getElementById('diagConfig').checked = false;
             document.getElementById('diagPerformance').checked = false;
             document.getElementById('diagPalette').checked = false;
             document.getElementById('diagAddress').checked = false;
@@ -926,6 +932,7 @@
                 vdpDevice: parseInt(document.getElementById('vdpDevice').value),
                 vdpBase: parseInt(document.getElementById('vdpBase').value),
                 diagRegisters: document.getElementById('diagRegisters').checked,
+                diagConfig: document.getElementById('diagConfig').checked,
                 diagPerformance: document.getElementById('diagPerformance').checked,
                 diagPalette: document.getElementById('diagPalette').checked,
                 diagAddress: document.getElementById('diagAddress').checked,
@@ -958,6 +965,7 @@
 
             const diagnostics = [
                 config.diagRegisters && 'Registers',
+                config.diagConfig && 'Configuration',
                 config.diagPerformance && 'Performance',
                 config.diagPalette && 'Palette',
                 config.diagAddress && 'Address'
@@ -1072,9 +1080,11 @@
             config[PICO9918_CONF_DIAG_PERFORMANCE] = options.diagPerformance ? 1 : 0;
             config[PICO9918_CONF_DIAG_PALETTE] = options.diagPalette ? 1 : 0;
             config[PICO9918_CONF_DIAG_ADDRESS] = options.diagAddress ? 1 : 0;
+            config[PICO9918_CONF_DIAG_CONFIG] = options.diagConfig ? 1 : 0;
 
             // Set main DIAG flag if any diagnostic is enabled
             config[PICO9918_CONF_DIAG] = (config[PICO9918_CONF_DIAG_REGISTERS] ||
+                                config[PICO9918_CONF_DIAG_CONFIG] ||
                                 config[PICO9918_CONF_DIAG_PERFORMANCE] ||
                                 config[PICO9918_CONF_DIAG_PALETTE] ||
                                 config[PICO9918_CONF_DIAG_ADDRESS]) ? 1 : 0;
