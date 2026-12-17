@@ -387,6 +387,7 @@ It is also built into these emulators:
 - [JS99'er](https://js99er.net) ([source](https://github.com/Rasmus-M/js99er-angular)) -
   TI-99/4A emulator in the browser
 - [NABU MAME](https://github.com/gtampdotcom/mame) - the MAME fork with NABU PC support
+- [TiMac](https://github.com/webdeck/TiMac) - TI-99/4A emulator for macOS
 
 [HBC-56](https://github.com/visrealm/hbc-56) uses `vrEmuTms9918`, the library this one
 grew out of, to render to an SDL texture.
