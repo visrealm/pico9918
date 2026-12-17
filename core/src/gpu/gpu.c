@@ -564,6 +564,9 @@ void pico9918_gpu_init(PICO9918_INST_ONLY_ARG)
 #if PICO9918_GPU_PAGED
   gpuFillDelta(PICO9918_INST pico9918_gpu_pages);
 #endif
+#if PICO9918_V9938_BASE && PICO9918_GPU_BUDGETED
+  tms9918->gpuCmdDebt = 0;
+#endif
 }
 
 /*
@@ -694,15 +697,32 @@ bool pico9918_gpu_step_n(PICO9918_INST_ARG uint32_t instructions)
 {
   bool running = false;
 
+  bool stalled = false;
+#if PICO9918_V9938_BASE && PICO9918_GPU_BUDGETED
+  if (instructions)
+  {
+    const uint32_t paid = pico9918_v9938_cmd_pay(PICO9918_INST instructions);
+    instructions -= paid;
+    stalled = paid && !instructions;
+  }
+#endif
+
   if (tms9918->restart)
   {
-    reportedBack      = false;
-    uint32_t gpuStart = PICO9918_HOST_TIME_US();
-    running           = volatileHack(PICO9918_INST instructions);
-    gpuTimeUs += PICO9918_HOST_TIME_US() - gpuStart;
+    reportedBack = false;
+    if (stalled)
+    {
+      running = true;
+    }
+    else
+    {
+      uint32_t gpuStart = PICO9918_HOST_TIME_US();
+      running           = volatileHack(PICO9918_INST instructions);
+      gpuTimeUs += PICO9918_HOST_TIME_US() - gpuStart;
 
-    /* volatileHack clears it on the way in, so put it back for the next slice */
-    if (running) tms9918->restart = 1;
+      /* volatileHack clears it on the way in, so put it back for the next slice */
+      if (running) tms9918->restart = 1;
+    }
   }
   reportedBack = !running;
 

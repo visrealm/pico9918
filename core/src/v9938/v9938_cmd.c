@@ -13,6 +13,7 @@
  */
 
 #include "impl/pico9918_priv.h"
+#include "gpu/gpu.h"
 
 #include <string.h>
 
@@ -55,6 +56,72 @@ enum
 
 /** \brief LMCM, LMMC and HMMC, the commands the host feeds or drains a byte at a time */
 #define IS_TRANSFER(OP) ((0x8C00u >> (OP)) & 1)
+
+#if PICO9918_GPU_BUDGETED
+enum
+{
+  COST_CALL,
+  COST_HMMV,
+  COST_HMMV_ROW,
+  COST_HMMV_BYTE,
+  COST_FULL,
+  COST_FULL_BYTE,
+  COST_UNITS,
+  COST_UNIT,
+  COST_LINE,
+  COST_DOT,
+  COST_TRANSFORM,
+  COST_TRANSFORM_POINT,
+  COST_PROJECT,
+  COST_PROJECT_POINT,
+  COST_FACES,
+  COST_FACE,
+  COST_FILL,
+  COST_POLY,
+  COST_ROW,
+  COST_BYTE,
+  COST_EDGES,
+  COST_EDGE,
+  COST_POINTS,
+  COST_PLOT,
+  COST_COUNT
+};
+
+/* a board's time for each part of a GPU-issued command at 352MHz, in 1/16 ns, from test/live/cmdcost.py */
+static const uint16_t gpuCost[2][COST_COUNT] = {
+  /* PICO9918, RP2040 */
+  {14960, 39408, 4722, 22, 43648, 24, 39136, 12170, 36080, 3438, 11104, 5285, 18784, 11011, 5152, 9987, 24704,
+   42603, 14192, 37, 20752, 25373, 20016, 7219},
+  /* PICO9918 PRO, RP2350 */
+  {8848, 24096, 2696, 29, 26224, 26, 24208, 7416, 20656, 2381, 7472, 2656, 12144, 4877, 4320, 5768, 16768, 20443,
+   8381, 40, 14160, 14288, 13776, 4946},
+};
+
+#if PICO9918_BUILD_RUNTIME_CHIP
+#define GPU_COST_TIER (tms9918->chip != PICO9918_CHIP_PICO9918)
+#else
+#define GPU_COST_TIER 1
+#endif
+static void gpuCharge(PICO9918_INST_ARG uint32_t kind, uint32_t n)
+{
+  const uint64_t cost = (uint64_t)gpuCost[GPU_COST_TIER][kind] * n;
+  tms9918->gpuCmdDebt += cost;
+  tms9918->gpuCmdCharged += cost;
+}
+#define GPU_COST(K, N) gpuCharge(PICO9918_INST (K), (N))
+
+uint32_t pico9918_v9938_cmd_pay(PICO9918_INST_ARG uint32_t budget)
+{
+  const uint64_t perInstruction = GPU_COST_TIER ? 16000 / (PICO9918_GPU_IPS_PRO / 1000000)
+                                                : 16000 / (PICO9918_GPU_IPS_CLASSIC / 1000000);
+  const uint64_t owed = tms9918->gpuCmdDebt / perInstruction;
+  const uint32_t paid = (owed < budget) ? (uint32_t)owed : budget;
+  tms9918->gpuCmdDebt -= paid * perInstruction;
+  return paid;
+}
+#else
+#define GPU_COST(K, N) ((void)0)
+#endif
 
 /**
  * \brief frame ticks a unit takes: a byte for the H commands, a dot for the rest
@@ -488,6 +555,8 @@ static void PICO9918_IN_FLASH_FUNC(hmmvRows)(PICO9918_INST_ARG pico9918_v9938_cm
   const int32_t first = (c->dystep < 0) ? c->dy - c->lines + 1 : c->dy;
   if (b0 == 0 && n == (128u << c->planar) && first >= 0 && (uint32_t)first + c->lines <= (1024u >> c->planar))
   {
+    GPU_COST(COST_FULL, 1);
+    GPU_COST(COST_FULL_BYTE, c->lines * n);
     uint8_t* const at = tms9918->vram.bytes + ((uint32_t)first << 7);
     memset(at, c->color, (uint32_t)c->lines << 7);
     if (c->planar) memset(at + 0x10000, c->color, (uint32_t)c->lines << 7);
@@ -497,6 +566,9 @@ static void PICO9918_IN_FLASH_FUNC(hmmvRows)(PICO9918_INST_ARG pico9918_v9938_cm
     return;
   }
 
+  GPU_COST(COST_HMMV, 1);
+  GPU_COST(COST_HMMV_ROW, c->lines);
+  GPU_COST(COST_HMMV_BYTE, c->lines * n);
   for (; c->lines; --c->lines, --c->ny, c->dy += c->dystep)
   {
     uint8_t* const row = tms9918->vram.bytes + ((((uint32_t)c->dy) & (1023u >> c->planar)) << 7);
@@ -548,6 +620,7 @@ static void PICO9918_IN_FLASH_FUNC(lineDots)(PICO9918_INST_ARG gpu_draw_t* g)
   const uint8_t logop  = c->logop;
   uint32_t adx = c->adx, asx = c->asx, anx = c->anx;
   int32_t dy   = c->dy;
+  GPU_COST(COST_DOT, nx + 1 - anx);
 
   for (;;)
   {
@@ -681,6 +754,8 @@ static void PICO9918_IN_FLASH_FUNC(transformPoints)(PICO9918_INST_ARG uint32_t p
   const int32_t cx = GPU_WORD(p + 20), cy = GPU_WORD(p + 22);
   const uint32_t shift = (uint32_t)GPU_WORD(p + 24) & 31;
   uint32_t src = (uint16_t)GPU_WORD(p + 2), ox = (uint16_t)GPU_WORD(p + 4), oy = (uint16_t)GPU_WORD(p + 6);
+  GPU_COST(COST_TRANSFORM, 1);
+  GPU_COST(COST_TRANSFORM_POINT, (uint16_t)GPU_WORD(p));
 
   for (uint32_t n = (uint16_t)GPU_WORD(p); n; --n, src += 6, ox += 2, oy += 2)
   {
@@ -701,6 +776,8 @@ static void PICO9918_IN_FLASH_FUNC(projectPoints)(PICO9918_INST_ARG uint32_t p)
   const int32_t nearZ = (GPU_WORD(p + 40) > 0) ? GPU_WORD(p + 40) : 1;
   uint32_t src = (uint16_t)GPU_WORD(p + 2), ox = (uint16_t)GPU_WORD(p + 4), oy = (uint16_t)GPU_WORD(p + 6);
   uint32_t oz = (uint16_t)GPU_WORD(p + 8);
+  GPU_COST(COST_PROJECT, 1);
+  GPU_COST(COST_PROJECT_POINT, (uint16_t)GPU_WORD(p));
 
   for (uint32_t n = (uint16_t)GPU_WORD(p); n; --n, src += 6, ox += 2, oy += 2, oz += oz ? 2 : 0)
   {
@@ -725,6 +802,8 @@ static void PICO9918_IN_FLASH_FUNC(faceFlags)(PICO9918_INST_ARG uint32_t p)
   uint8_t* const v  = tms9918->vram.bytes;
   const uint32_t sx = (uint16_t)GPU_WORD(p + 4), sy = (uint16_t)GPU_WORD(p + 6), fl = (uint16_t)GPU_WORD(p + 8);
   uint32_t f        = (uint16_t)GPU_WORD(p + 2);
+  GPU_COST(COST_FACES, 1);
+  GPU_COST(COST_FACE, (uint16_t)GPU_WORD(p));
 
   for (uint32_t n = (uint16_t)GPU_WORD(p), i = 0; i < n; ++i, f += 6)
   {
@@ -850,6 +929,7 @@ static void PICO9918_IN_FLASH_FUNC(drawEdges)(PICO9918_INST_ARG uint32_t p, uint
   int32_t box[4];
   readBox(v, p + 12, box);
   uint32_t e = (uint16_t)GPU_WORD(p + 2);
+  GPU_COST(COST_EDGES, 1);
 
   gpu_draw_t g = {0};
   if (!drawContext(PICO9918_INST & g, value, 0)) return;
@@ -864,6 +944,7 @@ static void PICO9918_IN_FLASH_FUNC(drawEdges)(PICO9918_INST_ARG uint32_t p, uint
 
     ends[1] += yoff;
     ends[3] += yoff;
+    GPU_COST(COST_EDGE, 1);
     drawLine(PICO9918_INST & g, ends, (uint8_t)(a >> 12));
   }
 }
@@ -963,6 +1044,7 @@ static void PICO9918_IN_FLASH_FUNC(fillPolygons)(PICO9918_INST_ARG uint32_t p)
   int32_t box[4];
   readBox(v, p + 12, box);
   uint32_t poly = (uint16_t)GPU_WORD(p + 2);
+  GPU_COST(COST_FILL, 1);
 
   gpu_draw_t g = {0};
   if (!drawContext(PICO9918_INST & g, logop, 0)) return;
@@ -1018,6 +1100,8 @@ static void PICO9918_IN_FLASH_FUNC(fillPolygons)(PICO9918_INST_ARG uint32_t p)
     if (behind) continue;
     top    = (top < box[1]) ? box[1] : top;
     bottom = (bottom > box[3]) ? box[3] : bottom;
+    GPU_COST(COST_POLY, 1);
+    GPU_COST(COST_ROW, (bottom >= top) ? bottom - top + 1 : 0);
 
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -1054,7 +1138,11 @@ static void PICO9918_IN_FLASH_FUNC(fillPolygons)(PICO9918_INST_ARG uint32_t p)
       left  = (left < box[0]) ? box[0] : left;
       left  = (left < 0) ? 0 : left;
       right = (right > box[2]) ? box[2] : right;
-      if (left <= right) span(PICO9918_INST & g, ((y + yoff) & 1) ? odd : fill, (uint32_t)left, (uint32_t)right, (uint32_t)(y + yoff));
+      if (left <= right)
+      {
+        GPU_COST(COST_BYTE, (uint32_t)(right - left + 1) >> g.c.pshift);
+        span(PICO9918_INST & g, ((y + yoff) & 1) ? odd : fill, (uint32_t)left, (uint32_t)right, (uint32_t)(y + yoff));
+      }
     }
   }
 }
@@ -1066,6 +1154,8 @@ static void PICO9918_IN_FLASH_FUNC(plotPoints)(PICO9918_INST_ARG uint32_t p)
   const int32_t yoff = GPU_WORD(p + 10);
   int32_t box[4];
   readBox(v, p + 12, box);
+  GPU_COST(COST_POINTS, 1);
+  GPU_COST(COST_PLOT, (uint16_t)GPU_WORD(p));
 
   gpu_draw_t g = {0};
   if (!drawContext(PICO9918_INST & g, (uint8_t)GPU_WORD(p + 20), (uint8_t)GPU_WORD(p + 8))) return;
@@ -1090,12 +1180,16 @@ static void PICO9918_IN_FLASH_FUNC(layerCommand)(PICO9918_INST_ARG const uint8_t
   gpu_draw_t g = {0};
   if (op == GPU_OP_ENDS && drawContext(PICO9918_INST & g, value, 0))
   {
+    GPU_COST(COST_LINE, 1);
     drawLine(PICO9918_INST & g, w, r[12]);
   }
   else if (op == OP_HMMV && drawContext(PICO9918_INST & g, 0, r[12]))
   {
     const uint32_t nx = (uint16_t)w[4], ny = (uint16_t)w[5];
     const uint32_t x0 = (uint32_t)((arg & ARG_DIX) ? w[2] - (int32_t)nx + 1 : w[2]);
+    GPU_COST(COST_HMMV, 1);
+    GPU_COST(COST_HMMV_ROW, ny);
+    GPU_COST(COST_HMMV_BYTE, (nx >> g.c.pshift) * ny);
     for (uint32_t k = 0; nx && k < ny; ++k)
     {
       span(PICO9918_INST & g, fillByte(&g.c), x0, x0 + nx - 1, (uint32_t)((arg & ARG_DIY) ? w[3] - (int32_t)k : w[3] + (int32_t)k));
@@ -1160,6 +1254,7 @@ void PICO9918_IN_FLASH_FUNC(pico9918_v9938_cmd_gpu)(PICO9918_INST_ONLY_ARG)
   const bool layer = PICO9918_UNLOCKED(tms9918);
   if (!(layer || (tms9918->v9938Hybrid && PICO9918_V9938_ACTIVE(tms9918))) || IS_TRANSFER(value >> 4)) return;
 
+  GPU_COST(COST_CALL, 1);
   if (value == GPU_EXT_INFO)
   {
     r[0] = 0x99;
@@ -1174,19 +1269,18 @@ void PICO9918_IN_FLASH_FUNC(pico9918_v9938_cmd_gpu)(PICO9918_INST_ONLY_ARG)
   {
     chain(PICO9918_INST p);
   }
-  else if (gpuFunction(PICO9918_INST p, value))
+  else if (!gpuFunction(PICO9918_INST p, value))
   {
-    return;
-  }
-  else if (layer)
-  {
-    layerCommand(PICO9918_INST r, value);
-  }
-  else
-  {
-    swapBlockWords(r);
-    blockCommand(PICO9918_INST r, value);
-    swapBlockWords(r);
+    if (layer)
+    {
+      layerCommand(PICO9918_INST r, value);
+    }
+    else
+    {
+      swapBlockWords(r);
+      blockCommand(PICO9918_INST r, value);
+      swapBlockWords(r);
+    }
   }
 }
 
@@ -1206,12 +1300,15 @@ static void PICO9918_IN_FLASH_FUNC(blockCommand)(PICO9918_INST_ARG uint8_t* r, u
   }
   else if (g.c.op == OP_LINE && !(g.c.arg & ARG_MXD))
   {
+    GPU_COST(COST_LINE, 1);
     lineDots(PICO9918_INST & g);
   }
   else
   {
+    GPU_COST(COST_UNITS, 1);
     while (g.c.op && unit(PICO9918_INST & g.c))
     {
+      GPU_COST(COST_UNIT, 1);
     }
   }
   if (g.c.op) finish(PICO9918_INST & g.c);

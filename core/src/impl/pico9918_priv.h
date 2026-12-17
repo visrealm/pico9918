@@ -379,6 +379,8 @@ struct pico9918_s
   pico9918_v9938_t v9938; /**< the V9938 base's own state */
 #if PICO9918_GPU_BUDGETED
   uintptr_t gpuDelta[PICO9918_GPU_PAGES]; /**< per 256-byte GPU page, host address minus GPU address */
+  uint64_t gpuCmdDebt;    /**< a board's time for the GPU's own commands, in 1/16 ns, not yet paid in instructions */
+  uint64_t gpuCmdCharged; /**< all of that time, paid or not, for CMD% */
 #endif
 #endif
 
@@ -617,6 +619,9 @@ uint8_t pico9918_v9938_sprites(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 void pico9918_v9938_cmd_write(PICO9918_INST_ARG uint8_t reg, uint8_t value);
 void pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_cmd_status_read(PICO9918_INST_ARG uint8_t reg);
+#if PICO9918_GPU_BUDGETED
+uint32_t pico9918_v9938_cmd_pay(PICO9918_INST_ARG uint32_t budget);
+#endif
 #endif
 
 /**

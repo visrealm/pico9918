@@ -835,7 +835,16 @@ static void hybrid(void)
   const pico9918_v9938_cmd_t before = v->cmd;
 
   const uint8_t line[14] = {0, 0, 0, 0, 10, 0, 20, 0, 30, 0, 10, 0, 0x5A, 0};
+  tms9918->gpuCmdDebt = 0;
   gpuCommand(line, LINE);
+  check("a PRO's time for the LINE, owed", 103315, (unsigned)tms9918->gpuCmdDebt);
+  check("paid as instructions at 10M a second", 64, pico9918_v9938_cmd_pay(PICO9918_INST 1000));
+  check("the part of one left owing", 915, (unsigned)tms9918->gpuCmdDebt);
+  check("a budget caps the payment", 0, pico9918_v9938_cmd_pay(PICO9918_INST 0));
+  tms9918->gpuCmdDebt = 103315;
+  pico9918_gpu_step_n(PICO9918_INST 1000);
+  check("an idle slice pays what a stopped program left owing", 915, (unsigned)tms9918->gpuCmdDebt);
+  tms9918->gpuCmdDebt = 0;
 
   check("trigger cleared", 0, PICO9918_DMA_PORTS(tms9918)[PICO9918_MAP_V9938_CMD_TRIGGER - 0x8000]);
   check("GPU at idle", 0, TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL));
