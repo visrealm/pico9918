@@ -401,9 +401,9 @@ def sweep_drift(record, before):
     where it sat before the read-ahead work would have shown up nowhere: the numbers
     were in every record and nothing compared two of them.
 
-    Still decides nothing, for `period_limit`'s reason - the datasheet's own interval
-    is twenty times looser than anything measured here, so a moved limit is a metric
-    and failing a run on one would be crying wolf. `clean_from` is the metric because
+    Decides nothing itself: a move between two runs is a metric, and the verdict on a
+    figure is `hostbus.PASS_RANGE`, which is fixed rather than relative to whichever
+    run happened to come before. `clean_from` is the metric because
     it is the figure each sweep is named for: the tightest timing that still moves
     every byte, or the widest excursion still turned away.
 

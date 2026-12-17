@@ -78,13 +78,31 @@ def stage_hostbus(t, record, args):
 
     Two kinds of answer come back from one pass. The pass/fail half lands in
     `properties`, so the verdict already fails a run on it the way it fails on a
-    golden; the sweeps land in `hostbus`, where they are recorded and drift-reported
-    but never fail, because a rejection threshold moving by a nanosecond is a metric
-    and a phantom write is a defect.
+    golden; the sweeps land in `hostbus`, where they are recorded and drift-reported.
+    A sweep's figure fails the run only by leaving `hostbus.PASS_RANGE` for this board:
+    a rejection threshold moving by a nanosecond is a metric, a phantom write is a
+    defect, and a read floor back where it sat before the read-ahead work is a
+    regression.
     """
     with probe.opened(probe.spec(getattr(args, "probe_cdc", None))) as p:
-        result = hostbus.run(p)
-        record["hostbus"] = {"rig": hostbus.rig(p), "sweeps": result.pop("sweeps", {})}
+        # TRAP: the stored config picks the base, and the V9938 one's handlers do more for
+        # each access, so two boards left to themselves measure two different things.
+        # The first display enable after boot reloads that config, so it goes first.
+        p.register(1, 0xC0)
+        time.sleep(0.3)
+        has_v9938 = "v9938" in t.off
+        base = t.read(t.inst + t.off["vdpBase"], 1)[0] if has_v9938 else 0
+        if base:
+            v9938.select(t, 0)
+        try:
+            result = hostbus.run(p, board=args.board)
+            if has_v9938:
+                v9938.select(t, 1)
+                hostbus.run_v9938(p, result, board=args.board)
+            record["hostbus"] = {"rig": hostbus.rig(p), "sweeps": result.pop("sweeps", {})}
+        finally:
+            if has_v9938:
+                v9938.select(t, base)
     record["properties"]["host bus"] = result
     for note in result["notes"]:
         print("   " + note)

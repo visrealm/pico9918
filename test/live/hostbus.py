@@ -707,12 +707,12 @@ def mode_hold(p, failures, notes):
 
 
 def mode_flip(p, failures, notes, trials=8):
-    """MODE falling inside a status read: the read the board reports is the one it drove.
+    """MODE falling inside a status read: decided at the fall, driven as MODE says now.
 
-    A read is decided from one MODE sample, and its side effects must follow that
-    same decision. MODE drops at a swept offset and stays low, and at every offset
-    the byte left on the bus and the pointer's movement have to agree - status
-    driven means the read-ahead stayed put, data driven means it advanced.
+    The TMS9918A decides 25-50 ns in and then follows MODE live; the board decides
+    before 25 ns. MODE drops at a swept offset from 25 ns and stays low. The read is
+    already decided as a status read, so the read-ahead must stay put, and the byte on
+    the bus must be the data byte the presenter switched to.
     """
     data, nxt = 0x5a, 0x5b
     p.vram_write(COUNTER, bytes((data, nxt)))
@@ -728,9 +728,10 @@ def mode_flip(p, failures, notes, trials=8):
             advanced = p.read_port(PORT_DATA, 1)[0] == nxt
             status_count += not drove_data
             checks += 1
-            if drove_data != advanced:
+            if advanced or not drove_data:
                 failures.append("MODE fell %g ns into a status read: the bus showed %s "
-                                "and the read-ahead %s" % (at * p.tick_ns,
+                                "and the read-ahead %s, against data and did not advance"
+                                % (at * p.tick_ns,
                                 "data" if drove_data else "status (%02x)" % got[2],
                                 "advanced" if advanced else "did not advance"))
         drove_status.append("%gns:%d/%d" % (at * p.tick_ns, status_count, trials))
@@ -921,8 +922,9 @@ def period_limit(p, read, failures, notes, count=BURST):
 
     The headline number, and the one the read-ahead work moves. The datasheet's own
     answer is 8 us between accesses that request memory; anything under that is
-    capability, so this cannot fail a run - but it is the number that says whether
-    a change to the hot path cost the bus anything.
+    capability, so nothing here fails on the datasheet - PASS_RANGE holds it to what
+    this board has measured, because it is the number that says whether a change to
+    the hot path cost the bus anything.
     """
     what = "read" if read else "write"
     # One phase is 255 ticks at most, so the finest grid reaches about 2.5 us per
@@ -1400,7 +1402,7 @@ def burst_floor(p, failures, notes, read=True):
     author actually needs, since real loops move a row, a sprite attribute or a
     register's worth, not sixteen kilobytes.
     """
-    lengths = (16, 64, 256, 1024, 4096, VRAM_SIZE)
+    lengths = (2, 4, 16, 64, 256, 1024, 4096, VRAM_SIZE)
     what = "read" if read else "write"
     legs = []
     try:
@@ -1680,6 +1682,46 @@ CAPABILITY = ("mode-window", "mode-release", "control-gap", "read-window", "read
 # Several sweeps under one name, each reporting itself as it goes.
 CONTROLS = ("drive", "write-window", "read-burst", "write-burst", "display")
 
+# The figure each sweep is named for - `clean_from`, in ns - as (low, high) per board,
+# both ends inclusive. Measured in the TMS9918A base, with a live-test build on the bench
+# fixture, and only comparable against one: a nanosecond here carries the probe's own
+# latency.
+#
+# Either end fails the run. High is the regression. Low is not a fault in the board,
+# but a gain that is not written down here is slack the next regression spends
+# unnoticed, so a real one has to move its range before the run goes green again.
+#
+# The margins are a tick or two (5 ns) on the edges that land on the grid, and wider on
+# the periods and the alternation, which are races against the renderer rather than
+# timing edges and wander tens of ns between runs of identical firmware.
+BOARDS = ("2040", "pro")
+PASS_RANGE = {
+    #                      RP2040       RP2350
+    "glitch-write-start": ((60, 70), (60, 70)),
+    "glitch-write-end": ((70, 80), (70, 80)),
+    "glitch-read-start": ((55, 70), (55, 70)),
+    "glitch-read-end": ((65, 75), (65, 75)),
+    "mode-window": ((20, 30), (20, 30)),
+    "mode-release": ((20, 30), (20, 30)),
+    "control-gap": ((205, 225), (205, 225)),
+    "read-window": ((55, 75), (55, 75)),
+    "read-strobe": ((70, 90), (75, 95)),
+    "write-strobe": ((60, 70), (60, 70)),
+    "read-recovery": ((65, 75), (65, 75)),
+    "write-recovery": ((70, 80), (70, 80)),
+    "read-period": ((380, 510), (270, 480)),
+    "write-period": ((430, 500), (265, 320)),
+    "alternation": ((360, 425), (215, 250)),
+    "v9938-read-period": ((440, 580), (380, 600)),
+    "v9938-write-period": ((540, 620), (335, 390)),
+    "v9938-alternation": ((490, 560), (310, 350)),
+}
+
+# The sustained sweeps run a second time in the V9938 base, whose handlers do more for
+# each access, and are recorded under this prefix.
+V9938_PREFIX = "v9938-"
+V9938_SWEEPS = ("read-period", "write-period", "alternation")
+
 
 TMS9918A_SAFE_TIMING = (51, 200, 200, 4)
 # Slower than the command timing: the display group turns the display on under STRESS.
@@ -1695,7 +1737,47 @@ STRESS_GROUPS = ("read-strobe", "write-strobe", "read-recovery", "write-recovery
                  "profiles")
 
 
-def run(p, only=None, target="pico9918", stress=True):
+def pass_ranges(sweeps, board, failures):
+    """Hold each sweep's headline figure to the range recorded for this board.
+
+    Returns the number of figures checked. A sweep that never ran clean has no figure,
+    and that is a failure of its own rather than something to skip."""
+    column, checked = BOARDS.index(board), 0
+    for name, spans in PASS_RANGE.items():
+        if name not in sweeps:
+            continue
+        low, high = spans[column]
+        value = sweeps[name]["limits"]["clean_from"]
+        span = "its pass range of %g to %g ns on the %s" % (low, high, board)
+        checked += 1
+        if value is None:
+            failures.append("%s: never ran clean, against %s" % (name, span))
+        elif value > high:
+            failures.append("%s: %g ns is above %s" % (name, value, span))
+        elif value < low:
+            failures.append("%s: %g ns is below %s - if the gain is real, move the range "
+                            "in PASS_RANGE" % (name, value, span))
+    return checked
+
+
+def run_v9938(p, result, board=None):
+    """The sustained sweeps again, folded into `result`, for a board the caller has put
+    in the V9938 base. The ranges are held here because `run` has already held its own."""
+    failures, notes, sweeps = [], [], {}
+    for name in V9938_SWEEPS:
+        rows = GROUPS[name](p, failures, notes)
+        sweeps[V9938_PREFIX + name] = {"rows": rows, "limits": measure(rows)}
+        result["checks"] += sum(r["trials"] for r in rows)
+    if board in BOARDS:
+        result["checks"] += pass_ranges(sweeps, board, failures)
+    result["notes"].append("in the V9938 base:")
+    result["notes"].extend(notes)
+    result["failures"].extend("V9938 base, %s" % f for f in failures)
+    result["ok"] = not result["failures"]
+    result.setdefault("sweeps", {}).update(sweeps)
+
+
+def run(p, only=None, target="pico9918", stress=True, board=None):
     failures, notes, checks, sweeps = [], [], 0, {}
     real = target == "tms9918a"
     if not stress:
@@ -1721,6 +1803,12 @@ def run(p, only=None, target="pico9918", stress=True):
             checks += sum(r["trials"] for leg in result for r in leg["rows"])
         else:
             checks += result
+    if board in BOARDS and not real:
+        held = pass_ranges(sweeps, board, failures)
+        checks += held
+        notes.append("pass ranges: %d figures held to the %s ranges" % (held, board))
+    elif sweeps and not real:
+        notes.append("pass ranges not applied: they are per board, and no --board was given")
     out = outcome.property_result(failures, notes, checks)
     if sweeps:
         out["sweeps"] = sweeps
@@ -1811,6 +1899,8 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--save", default=None, metavar="TAG",
                     help="write the result to hostbus-TAG.json in LIVE9918_RUNS, or test/live/runs")
+    ap.add_argument("--board", default=None, choices=BOARDS,
+                    help="which board's pass ranges to hold the sweeps to; none without it")
     ap.add_argument("--target", default="pico9918", choices=("pico9918", "tms9918a"),
                     help="tms9918a: a real chip, at its access rate and in the groups that allow it")
     args = ap.parse_args()
@@ -1835,7 +1925,7 @@ def main():
             except ProbeError:
                 stress = False
         try:
-            result = run(p, args.only, args.target, stress)
+            result = run(p, args.only, args.target, stress, args.board)
             result["rig"] = rig(p)
             result["target"] = args.target
         finally:

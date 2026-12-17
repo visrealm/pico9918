@@ -185,35 +185,44 @@ VBUS jumper rather than the probe's switched supply.
 
 ### The bench harness
 
-The board under test sits in a **ZIF socket** on a carrier board rather than in a console. There is
-no host, so the carrier defines the bus idle state itself: `CD0-7`, `/CSR`, `/CSW`, `MODE` and `RST`
-each carry a **4.7K pull-up to +5V**, and **+5V and GND come off the debug probe's own test points**.
+The board under test sits in a **ZIF socket** on the
+[PICO9918 debug probe](https://github.com/visrealm/pico9918-probe) rather than in a console. The probe
+is a Pico 2 that is the SWD probe and the host at once, with its GPIOs wired straight to the socket.
+The schematic (v2.1) is `reference/schematics/pico9918-probe-v2-1-sheet1.png` in the build workspace
+above this repo.
 
-That arrangement is what makes the harness work, and each part earns its place:
+| Probe | Net | Probe | Net |
+|---|---|---|---|
+| GP2, GP3 | SWCLK, SWDIO, to the board's SWD port | GP18 | `/INT` |
+| GP4-GP11 | `CD7` .. `CD0` | GP19 | `CPUCLK` |
+| GP12 | `/CSR` | GP20 | `GROMCLK` |
+| GP13 | `/CSW` | GP21 | `RST` |
+| GP14 | `MODE` | GP22 | `PSW`, the target's power switch |
+| GP15 | `MODE1` | GP26 | `VSENS`, the target's 5V halved |
 
-- **`/CSR` and `/CSW` idle high, so no bus cycle ever begins.** Both are active low (TMS9918A pins
-  15 and 14). The firmware's PIO waits on their edges, so with nothing driving them it sees no host
-  traffic at all - which is exactly the condition this harness needs, because it writes VDP
-  registers and VRAM straight into `tms9918Inst` over SWD. A host asserting a chip select mid-scene
-  would be interference, not coverage.
-- **`RST` idles high, which is *not* reset** - it is active low, TMS9918A pin 34. Holding it high
-  also holds `/BOE` low, so the data buffers stay enabled; `/BOE` is static and RST-gated, not a
-  per-cycle control. See `HARDWARE.md`, in the build workspace above this repo.
-- **`MODE` is pulled up to give a floating input a level, not to select a port.** It is sampled
-  *inside* a cycle - `tms9918.pio` reads it once `/CSR` is stable low - so with no cycle its state
-  never reaches the firmware. What the pull-up buys is a 5V input that is defined rather than
-  drifting.
-- **Power from the probe means one USB cable feeds both sides**, so there is no second supply and
-  no sequencing between probe and board to get wrong.
+What that arrangement means for a run:
 
-`MODE1` is not on the carrier: it is pulled high on the PICO9918 board itself. It is the V9938's
-second mode line (`gpio.c`, "Mode 1 (V9938)") and has no TMS9918A pin of its own.
+- **Nothing on the fixture pulls anything.** There are no pull-ups or series resistors on the bus:
+  every line is at whatever level the probe or the board drives, and a released data line keeps its
+  last level on its own capacitance. The probe's internal pull-ups (about 50-80K to 3.3V) are the
+  only pull there is, so a measurement that needs a released line to move has to enable them, and
+  expect a rise of a microsecond or more.
+- **The board's U5 drives the socket at 5V into the probe's 3.3V pins.** RP2350 GPIOs are 5V
+  tolerant only while the Pico 2 is powered, so a target on its own VBUS jumper needs the probe
+  powered too.
+- **`RST` comes from the probe, and high is *not* reset** - it is active low, TMS9918A pin 34. Holding
+  it high also holds `/BOE` low, so the data buffers stay enabled; `/BOE` is static and RST-gated,
+  not a per-cycle control. See `HARDWARE.md`, in the build workspace above this repo.
+- **`MODE1` reaches the probe**, so the V9938's ports 2 and 3 are reachable from the fixture. It is
+  also pulled high on the PICO9918 board itself, the V9938's second mode line (`gpio.c`,
+  "Mode 1 (V9938)") with no TMS9918A pin of its own.
+- **Power comes from the probe's USB** through a TPS22919 load switch on `PSW`, whose 100 ohm QOD resistor
+  discharges the rail when it turns off, so one cable feeds both sides and the probe can power-cycle
+  the target. `VSENS` reads
+  that 5V through a 4.7K/4.7K divider.
 
-> **This rig deliberately cannot test the host interface.** Nothing drives the bus, so the PIO
-> interface, `/CSW` timing and the read-ahead are untested by everything here - see "What it does
-> not cover" below, `../host/` for the on-board tool, and the
-> [PICO9918 debug probe](https://github.com/visrealm/pico9918-probe) for the fixture that drives the
-> bus as a host.
+Stages other than `hostbus` write VDP registers and VRAM straight into `tms9918Inst` over SWD and
+leave `/CSR` and `/CSW` idle high, so the board sees no host traffic while a scene is captured.
 
 ## Use
 
@@ -895,6 +904,15 @@ defect it found in `src/tms9918.pio` shows what the difference is worth: the rea
 falling edge of `/CSR` but took a single sample as release, so a brief HIGH inside an asserted strobe
 started a second read - eight intended reads advancing the address pointer to twelve. Nothing else
 here can see that, because nothing else issues a read cycle at all.
+
+The stage's sweeps measure how fast the bus can go, and each one's headline figure is held to a range
+per board in `hostbus.PASS_RANGE`. A figure above its range is a regression and fails the run. One
+below it fails as well, until the gain is confirmed and the range moved, so an improvement cannot
+turn into slack that the next regression spends unnoticed. The ranges are for the TMS9918A base: the
+V9938 base's handlers do more for each access, so the runner selects the TMS9918A base for the stage
+whatever the stored config says, then repeats the three sustained sweeps in the V9938 base against
+their own `v9938-` ranges. `hostbus.py` run by hand cannot select a base, so it applies the
+TMS9918A ranges, and only when given `--board`; a board left in the V9938 base fails them.
 
 What remains SWD-only is every *other* stage. A scene is written into the instance over the debug
 port, so the 111 pictures prove what the renderer computes and say nothing about how a byte reaches

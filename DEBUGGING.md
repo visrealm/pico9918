@@ -91,9 +91,9 @@ absence rather than a behaviour, and says in `scenes.py` what will change it. Re
 deliberately, one feature at a time, so the change is reviewed rather than absorbed.
 
 **Wiring.** Probe SWCLK/SWDIO/GND to the board, and the board needs power - the debug connector
-carries none, though the probe's own test points do. The bench harness here is a ZIF socket with the
-bus pulled up and 5V taken off those test points; `test/live/README.md` has it and why each pull-up
-matters. openocd comes from the Pico SDK install; the target config follows the silicon
+carries none. The bench harness here is the PICO9918 debug probe's ZIF socket, which powers the board
+through a switch and wires every bus line straight to the probe's GPIOs, with no pull-ups;
+`test/live/README.md` has the pin map and what it means for a run. openocd comes from the Pico SDK install; the target config follows the silicon
 (`rp2040.cfg` or `rp2350.cfg`), not the UF2.
 
 **Firmware support is 288 bytes of `.text`**: `PICO9918_LIVE_TEST=ON` adds one call per scanline
