@@ -150,11 +150,8 @@
  *
  *   PICO9918_FILL_MASKS  clears the row-mask block in one transfer
  *   PICO9918_FILL_LINE   lays the background colour across a line
- *   PICO9918_COPY        moves a layer run into the pixel line
- *
- * The copy channel runs byte-wide or word-wide depending on the source alignment of
- * the run, so it carries two configs and selects one per run rather than rebuilding
- * a config in the scanline path.
+ *   PICO9918_COPY        moves a layer run into the pixel line, a word at a time
+ *   PICO9918_REALIGN     moves a scrolled layer down to a word boundary, a byte at a time
  */
 #ifndef PICO9918_FILL_MASKS
 #define PICO9918_FILL_MASKS 5u
@@ -168,34 +165,71 @@
 #define PICO9918_COPY 7u
 #endif
 
-extern dma_channel_config pico9918_copy_byte;
-extern dma_channel_config pico9918_copy_word;
-
-/* The library defines the two configs above; off-target they do not exist. */
-#define PICO9918_COPY_STATE() \
-  dma_channel_config pico9918_copy_byte; \
-  dma_channel_config pico9918_copy_word;
-
 #define PICO9918_COPY_INIT(inst) \
   do \
   { \
     dma_channel_config _cfg = dma_channel_get_default_config(inst); \
     channel_config_set_write_increment(&_cfg, true); \
     channel_config_set_high_priority(&_cfg, true); \
-    channel_config_set_transfer_data_size(&_cfg, DMA_SIZE_8); \
-    pico9918_copy_byte = _cfg; \
     channel_config_set_transfer_data_size(&_cfg, DMA_SIZE_32); \
-    pico9918_copy_word = _cfg; \
-    dma_channel_set_config((inst), &pico9918_copy_byte, false); \
+    dma_channel_set_config((inst), &_cfg, false); \
   } while (0)
-
-#define PICO9918_COPY_SET_WIDTH(inst, wordAligned) \
-  dma_channel_set_config((inst), (wordAligned) ? &pico9918_copy_word : &pico9918_copy_byte, false)
 
 #define PICO9918_COPY_SET_SRC(inst, srcPtr) dma_channel_set_read_addr((inst), (srcPtr), false)
 #define PICO9918_COPY_SET_DST(inst, dstPtr) dma_channel_set_write_addr((inst), (dstPtr), false)
 #define PICO9918_COPY_TRIGGER(inst, n)      dma_channel_set_trans_count((inst), (n), true)
 #define PICO9918_COPY_WAIT(inst)            dma_channel_wait_for_finish_blocking(inst)
+
+#ifndef PICO9918_REALIGN
+#define PICO9918_REALIGN 8u
+#endif
+
+#define PICO9918_REALIGN_INIT(inst) \
+  do \
+  { \
+    dma_channel_config _cfg = dma_channel_get_default_config(inst); \
+    channel_config_set_write_increment(&_cfg, true); \
+    channel_config_set_high_priority(&_cfg, true); \
+    channel_config_set_transfer_data_size(&_cfg, DMA_SIZE_8); \
+    dma_channel_set_config((inst), &_cfg, false); \
+  } while (0)
+
+#define PICO9918_REALIGN_START(inst, dstPtr, srcPtr, n) \
+  do \
+  { \
+    dma_channel_set_read_addr((inst), (srcPtr), false); \
+    dma_channel_set_write_addr((inst), (dstPtr), false); \
+    dma_channel_set_trans_count((inst), (n), true); \
+  } while (0)
+
+#define PICO9918_REALIGN_WAIT(inst) dma_channel_wait_for_finish_blocking(inst)
+
+/* TRAP: asm, not C. Written in C, gcc keeps the channel address live across the whole composite
+   loop, and the RP2040 spills the word merge for it: 1.2 us a two-layer line. */
+
+#define PICO9918_REALIGN_WAIT_PAST(inst, ptr, bytes) \
+  do \
+  { \
+    uint32_t _b, _t; \
+    pico_default_asm_volatile("movs %[b], #%c[off]\n\t" \
+                              "lsls %[b], %[b], #2\n\t" \
+                              "movs %[t], #%c[base]\n\t" \
+                              "lsls %[t], %[t], #28\n\t" \
+                              "adds %[b], %[b], %[t]\n" \
+                              "1:\n\t" \
+                              "ldr %[t], [%[b], #12]\n\t" \
+                              "lsls %[t], %[t], #%c[busy]\n\t" \
+                              "bpl 2f\n\t" \
+                              "ldr %[t], [%[b], #4]\n\t" \
+                              "subs %[t], %[t], %[p]\n\t" \
+                              "cmp %[t], %[n]\n\t" \
+                              "blt 1b\n" \
+                              "2:" \
+                              : [b] "=&l"(_b), [t] "=&l"(_t) \
+                              : [p] "l"(ptr), [off] "i"((inst) * 16u), [base] "i"(DMA_BASE >> 28), \
+                                [busy] "i"(31u - DMA_CH0_CTRL_TRIG_BUSY_LSB), [n] "I"(bytes) \
+                              : "cc", "memory"); \
+  } while (0)
 
 /* Integer divide-modulo for the F18A timing counters. The RP2040's SIO has a hardware
    divider behind this and the RP2350 does not, where the SDK's is software. Cold path. */
@@ -216,7 +250,7 @@ extern dma_channel_config pico9918_copy_word;
  */
 #define PICO9918_DMA_CLAIM() \
   dma_claim_mask((1u << PICO9918_FILL_BORDER) | (1u << PICO9918_FILL_MASKS) | \
-                 (1u << PICO9918_FILL_LINE) | (1u << PICO9918_COPY))
+                 (1u << PICO9918_FILL_LINE) | (1u << PICO9918_COPY) | (1u << PICO9918_REALIGN))
 
 
 /*

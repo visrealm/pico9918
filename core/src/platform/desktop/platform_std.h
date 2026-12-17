@@ -110,31 +110,17 @@ extern pico9918_fill32_t pico9918_fill_line;
 #define PICO9918_FILL_MASKS pico9918_fill_masks
 #define PICO9918_FILL_LINE  pico9918_fill_line
 
-/* `shift` carries the transfer width, because the count TRIGGER takes is a transfer
-   count on the Pico side, not a byte count: word-wide runs move four bytes each. */
 typedef struct
 {
   const void* src;
   void* dst;
-  unsigned shift;
 } pico9918_copy32_t;
 
 extern pico9918_copy32_t pico9918_copy;
 
 #define PICO9918_COPY pico9918_copy
 
-/* No configs to cache off-target. */
-#define PICO9918_COPY_STATE()
-#define PICO9918_COPY_INIT(inst) \
-  do \
-  { \
-    (inst).shift = 0u; \
-  } while (0)
-#define PICO9918_COPY_SET_WIDTH(inst, wordAligned) \
-  do \
-  { \
-    (inst).shift = (wordAligned) ? 2u : 0u; \
-  } while (0)
+#define PICO9918_COPY_INIT(inst) ((void)0)
 #define PICO9918_COPY_SET_SRC(inst, srcPtr) \
   do \
   { \
@@ -145,8 +131,15 @@ extern pico9918_copy32_t pico9918_copy;
   { \
     (inst).dst = (dstPtr); \
   } while (0)
-#define PICO9918_COPY_TRIGGER(inst, n) memcpy((inst).dst, (inst).src, (size_t)(n) << (inst).shift)
+/* n is a word count, as the Pico's transfer count is */
+#define PICO9918_COPY_TRIGGER(inst, n) memcpy((inst).dst, (inst).src, (size_t)(n) * 4u)
 #define PICO9918_COPY_WAIT(inst)       ((void)0) /* TRIGGER is synchronous */
+
+#define PICO9918_REALIGN 0
+#define PICO9918_REALIGN_INIT(inst)                  ((void)0)
+#define PICO9918_REALIGN_START(inst, dst, src, n)    memmove((dst), (src), (n))
+#define PICO9918_REALIGN_WAIT(inst)                  ((void)0)
+#define PICO9918_REALIGN_WAIT_PAST(inst, ptr, bytes) ((void)0)
 
 /* Plain division off-target; the Pico arm goes through the SDK's divider. */
 #define PICO9918_DIVMOD_U32(n, d, q, r) \

@@ -25,17 +25,14 @@
    are inlined there. Keeping them out of line costs nothing on either board. */
 #define EMITTER_NOINLINE PICO9918_NOINLINE
 
-#ifdef PICO_BUILD
-/* The DMA channel numbers are compile-time macros in the pico platform header, not
-   variables here: an extern channel number costs three instructions at every access.
-   The copy channel's two configs do live here. */
-PICO9918_COPY_STATE()
-#else
-/* Off-target the fills and the copy are plain structs. */
+/* Off-target the fills and the copy are plain structs. On the Pico the DMA channel numbers are
+   compile-time macros in the platform header, not variables here: an extern channel number costs
+   three instructions at every access. */
+#ifndef PICO_BUILD
 pico9918_fill32_t pico9918_fill_border = {NULL, 0};
 pico9918_fill32_t pico9918_fill_masks  = {NULL, 0};
 pico9918_fill32_t pico9918_fill_line   = {NULL, 0};
-pico9918_copy32_t pico9918_copy       = {NULL, NULL, 0};
+pico9918_copy32_t pico9918_copy       = {NULL, NULL};
 #endif
 
 /* not .scratch_x: that is where the fill writes */
@@ -619,18 +616,11 @@ static inline void tmsClearRowBitsMask(const uint32_t xPos, const uint32_t tileP
   }
 }
 
-/** \brief Update the row pixels bit mask (aligned - no word boundary crossing). */
-static inline void tmsUpdateRowBitsMaskAligned(const uint32_t xPos, const uint32_t tilePixels,
-                                               BitMask rowBitsMask)
+/* TRAP: little-endian only. A tile at a multiple of 8 owns one byte of its mask word, leftmost pixel
+   in the word's top bit, which puts the tile's byte at (xPos >> 3) ^ 3 */
+static inline uint8_t* tmsTileMaskByte(const uint32_t xPos, BitMask rowBitsMask)
 {
-  rowBitsMask[xPos >> 5] |= tilePixels >> (xPos & 0x1f);
-}
-
-/** \brief Test against the row pixels bit mask (aligned - no word boundary crossing). */
-static inline uint32_t tmsTestRowBitsMaskAligned(const uint32_t xPos, const uint32_t tilePixels,
-                                                 const BitMask rowBitsMask)
-{
-  return tilePixels & ~(rowBitsMask[xPos >> 5] << (xPos & 0x1f));
+  return (uint8_t*)rowBitsMask + ((xPos >> 3) ^ 3);
 }
 
 /* Out of line on purpose: two calls a line, and inlined it puts a second copy of the whole
@@ -901,6 +891,7 @@ void PICO9918_IN_FLASH_FUNC(initLookups)(void)
   PICO9918_FILL32_INIT(PICO9918_FILL_BORDER, &pico9918_border_bg);
 
   PICO9918_COPY_INIT(PICO9918_COPY);
+  PICO9918_REALIGN_INIT(PICO9918_REALIGN);
 
   lookupsReady = true;
 }
@@ -1093,6 +1084,9 @@ static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG cons
   const uint32_t unlimited =
     (TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED2) & PICO9918_R50_REPORT_MAX) & unlockedMask;
 
+  /* TRAP: read once - the pixel stores may alias it, so a read in the loop is repeated per sprite */
+  const bool text80Narrow = !wide && pico9918_cached_mode == TMS_MODE_TEXT80;
+
   for (uint32_t n = 0; n < spriteCount; ++n)
   {
     const uint8_t* spriteAttr = (const uint8_t*)&spriteAttrRows[n];
@@ -1155,7 +1149,10 @@ static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG cons
 
 
     uint32_t pattMask = 0;
-    uint32_t spriteBits[3] = {0};
+    uint32_t spriteBits[3];
+
+    /* TRAP: an initializer here compiles to a memset call per sprite on the RP2040 */
+    spriteBits[0] = spriteBits[1] = spriteBits[2] = 0;
     const bool flipX = spriteAttrColor & 0x40;
 
     loadSpriteData(vram, spriteBits, pattOffset, &pattMask, ecm, ecmOffset, flipX, thisSprite16);
@@ -1337,7 +1334,7 @@ static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG cons
       }
       else // non-ecm single-color sprite
       {
-        if (!wide && pico9918_cached_mode == TMS_MODE_TEXT80) spriteColor |= spriteColor << 4;
+        if (text80Narrow) spriteColor |= spriteColor << 4;
 
         while (validPixels)
         {
@@ -2318,7 +2315,7 @@ static inline void renderEcm0Tile(PICO9918_INST_ARG uint8_t* buffer, const uint3
                                   const bool gm2Color, const bool mcm)
 {
   /* is the pixel mask already full here? then nothing of this tile can show */
-  if (!isTile2 && !tmsTestRowBitsMaskAligned(xPos, 0xffu << 24, tms9918->finalMask))
+  if (!isTile2 && *tmsTileMaskByte(xPos, tms9918->finalMask) == 0xff)
   {
     writeToAlignedBuffer(buffer, xPos, transparentPixels[0], transparentPixels[1]);
     return;
@@ -2340,8 +2337,7 @@ static inline void renderEcm0Tile(PICO9918_INST_ARG uint8_t* buffer, const uint3
   if (!bgColor) pattMask &= patt;
   if (!fgColor) pattMask ^= patt;
 
-  pattMask <<= 24;
-  if (isTile2) tmsUpdateRowBitsMaskAligned(xPos, pattMask, tms9918->layerSelectionMask);
+  if (isTile2) *tmsTileMaskByte(xPos, tms9918->layerSelectionMask) = pattMask;
 
   if (!pattMask)
   {
@@ -2359,18 +2355,38 @@ static inline void renderEcm0Tile(PICO9918_INST_ARG uint8_t* buffer, const uint3
                        (fgPalette & rightMask) | (bgPalette & ~rightMask));
 }
 
+static struct
+{
+  BitMask bits;
+  uint32_t any;
+} tilePriority;
+
+static inline void tmsApplyTilePriority(const uint32_t pixelOffset)
+{
+  if (!tilePriority.any) return;
+  tilePriority.any = 0;
+  for (uint32_t i = 0; i < TMS9918_PIXELS_X / 32; ++i)
+  {
+    /* TRAP: not >> (32 - pixelOffset), which is a 32-bit shift when the layer is not scrolled */
+    const uint32_t screen =
+      (tilePriority.bits[i] << pixelOffset) | ((tilePriority.bits[i + 1] >> 1) >> (31 - pixelOffset));
+    rowMasks.rowSpriteBits[i] &= ~screen;
+    tilePriority.bits[i] = 0;
+  }
+  tilePriority.bits[TMS9918_PIXELS_X / 32] = 0;
+}
 
 /** \brief render one ECM tile into the layer buffer */
 static inline void
-renderEcmTileToAlignedBuffer(PICO9918_INST_ARG uint8_t* buffer, const uint32_t xPos, const uint32_t pixelOffset,
-                             const uint8_t pattIdx, const uint8_t patternTable[],
-                             const uint32_t colorTableAddr, const uint32_t ecm, const uint32_t ecmOffset,
+renderEcmTileToAlignedBuffer(PICO9918_INST_ARG uint8_t* buffer, const uint32_t xPos, const uint8_t pattIdx,
+                             const uint8_t patternTable[], const uint32_t colorTableAddr, const uint32_t ecm, const uint32_t ecmOffset,
                              const uint32_t ecmColorMask, const uint32_t ecmColorOffset, const uint32_t pal,
                              const bool attrPerPos, const int32_t flipY, const uint32_t tileIndex,
-                             uint32_t* lastEmpty, const bool isTile2, const bool alwaysOnTop)
+                             uint32_t* lastEmpty, const bool isTile2, const bool alwaysOnTop,
+                             const bool hasSprites)
 {
   if ((*lastEmpty == pattIdx) ||
-      (!isTile2 && !tmsTestRowBitsMaskAligned(xPos, 0xffu << 24, tms9918->finalMask)))
+      (!isTile2 && *tmsTileMaskByte(xPos, tms9918->finalMask) == 0xff))
   {
     // T1 must still write: transparentPixels is the backdrop, or 0 under a bitmap layer
     if (!isTile2)
@@ -2415,14 +2431,14 @@ renderEcmTileToAlignedBuffer(PICO9918_INST_ARG uint8_t* buffer, const uint32_t x
     }
 
     const uint32_t priority = alwaysOnTop || (colorByte & 0x80);
-    pattMask <<= 24;
 
-    if (isTile2) tmsUpdateRowBitsMaskAligned(xPos, pattMask, tms9918->layerSelectionMask);
-    if (priority && tms9918->scanlineHasSprites)
+    if (isTile2) *tmsTileMaskByte(xPos, tms9918->layerSelectionMask) = pattMask;
+    if (priority && hasSprites)
     {
-      const uint32_t offScreen = xPos ? 0 : pixelOffset;
-      tmsClearRowBitsMask(xPos - pixelOffset + offScreen, pattMask << offScreen, 8, rowMasks.rowSpriteBits);
+      *tmsTileMaskByte(xPos, tilePriority.bits) = pattMask;
+      tilePriority.any                         = 1;
     }
+    pattMask <<= 24;
 
     switch (ecm)
     {
@@ -2569,6 +2585,10 @@ PICO9918_INLINE_HOT void renderTileRow(TILE_ROW_PARAMS, const bool isTile2,
   const uint8_t nameMask      = addr->nameMask;
   uint8_t* targetBuffer       = isTile2 ? tms9918->tileLayer2Buffer : tms9918->tileLayer1Buffer;
 
+  /* TRAP: read once here. The tile's mask is a byte store, which may alias any field, so read per
+     tile this is a reload after every store */
+  const bool hasSprites = tms9918->scanlineHasSprites;
+
   uint32_t numTiles = GRAPHICS_NUM_COLS + (startPattBit != 0);
 
   uint32_t ecmColorOffset = 0, ecmColorMask = 0, ecmOffset = 0;
@@ -2594,9 +2614,10 @@ PICO9918_INLINE_HOT void renderTileRow(TILE_ROW_PARAMS, const bool isTile2,
       if (gm2 || ecm) pattIdx &= nameMask;
       if (ecm)
       {
-        renderEcmTileToAlignedBuffer(PICO9918_INST targetBuffer, xPos, startPattBit, pattIdx, patternTable,
+        renderEcmTileToAlignedBuffer(PICO9918_INST targetBuffer, xPos, pattIdx, patternTable,
                                      colorTableAddr, ecm, ecmOffset, ecmColorMask, ecmColorOffset, pal,
-                                     attrPerPos, flipY, tileIndex, &lastEmpty, isTile2, alwaysOnTop);
+                                     attrPerPos, flipY, tileIndex, &lastEmpty, isTile2, alwaysOnTop,
+                                     hasSprites);
       }
       else
       {
@@ -2615,6 +2636,8 @@ PICO9918_INLINE_HOT void renderTileRow(TILE_ROW_PARAMS, const bool isTile2,
     }
     tileIndex = 0;
   }
+
+  if (ecm && hasSprites) tmsApplyTilePriority(startPattBit);
 }
 
 #define TILE_ROW_CLONE(name, t2, e, g, m) \
@@ -2957,8 +2980,8 @@ static uint8_t __time_critical_func(bitmap_layer_scan_line)(PICO9918_INST_ARG ui
  * a chunk is eight selects rather than thirty-two.
  *
  * `hasSprites` arrives as a literal, so a chunk no sprite touches compiles to a plain store and one
- * that a sprite crosses to a merge, with no test in either. The caller can only use this where both
- * layer pointers are word-aligned, which a scroll that is not a multiple of four denies.
+ * that a sprite crosses to a merge, with no test in either. Both layer pointers must be word-aligned,
+ * which realignLayer guarantees.
  */
 static inline void compositeChunkWide(uint32_t* __restrict pix32, const uint32_t* __restrict l1,
                                       const uint32_t* __restrict l2, uint32_t sel, uint32_t open,
@@ -3006,33 +3029,6 @@ static inline void compositeChunkUnder(uint8_t* __restrict pixels, const uint8_t
     UNDER_PIXEL(2)
     UNDER_PIXEL(3)
 #undef UNDER_PIXEL
-
-    pixels += 4;
-    layer1 += 4;
-    layer2 += 4;
-  }
-}
-
-/* the same chunk a byte at a time, for a scroll that leaves a layer unaligned */
-static inline void compositeChunkBytes(uint8_t* __restrict pixels, const uint8_t* __restrict layer1,
-                                       const uint8_t* __restrict layer2, uint32_t mask, uint32_t spriteMask,
-                                       const bool hasSprites)
-{
-  for (int i = 0; i < 8; ++i)
-  {
-#define MIXED_PIXEL(n) \
-  if (!hasSprites || !(spriteMask & MASK_NEXT_PIXEL)) \
-  { \
-    pixels[n] = (mask & MASK_NEXT_PIXEL) ? layer2[n] : layer1[n]; \
-  } \
-  mask <<= 1; \
-  if (hasSprites) spriteMask <<= 1;
-
-    MIXED_PIXEL(0)
-    MIXED_PIXEL(1)
-    MIXED_PIXEL(2)
-    MIXED_PIXEL(3)
-#undef MIXED_PIXEL
 
     pixels += 4;
     layer1 += 4;
@@ -3090,9 +3086,7 @@ compositeAlignedBody(PICO9918_INST_ARG uint8_t pixels[TMS9918_PIXELS_X], const i
   const uint32_t t2Over    = tile2OverSprites(PICO9918_INST wide);
 
 
-  const bool wordAligned    = ((t1Scroll | t2Scroll) & 3) == 0;
-  const uint32_t chunkCount = wordAligned ? 32 / sizeof(uint32_t) : 32;
-  PICO9918_COPY_SET_WIDTH(PICO9918_COPY, wordAligned);
+  const uint32_t chunkCount = 32 / sizeof(uint32_t);
 
   // Process in 32-pixel chunks (1 mask word at a time)
   for (uint32_t maskWord = 0; maskWord < maskWords; maskWord++)
@@ -3110,6 +3104,8 @@ compositeAlignedBody(PICO9918_INST_ARG uint8_t pixels[TMS9918_PIXELS_X], const i
       pixels += 32;
       continue;
     }
+
+    PICO9918_REALIGN_WAIT_PAST(PICO9918_REALIGN, layer1, 40);
 
     if (!underLayer && !spriteMask)
     {
@@ -3152,7 +3148,7 @@ compositeAlignedBody(PICO9918_INST_ARG uint8_t pixels[TMS9918_PIXELS_X], const i
       layer1 += 32;
       layer2 += 32;
     }
-    else if (wordAligned)
+    else
     {
       uint32_t* pix32    = (uint32_t*)PICO9918_ASSUME_ALIGNED(pixels, 4);
       const uint32_t* l1 = (const uint32_t*)PICO9918_ASSUME_ALIGNED(layer1, 4);
@@ -3162,17 +3158,6 @@ compositeAlignedBody(PICO9918_INST_ARG uint8_t pixels[TMS9918_PIXELS_X], const i
         compositeChunkWide(pix32, l1, l2, mask, ~(uint32_t)spriteMask, true);
       else
         compositeChunkWide(pix32, l1, l2, mask, 0, false);
-
-      pixels += 32;
-      layer1 += 32;
-      layer2 += 32;
-    }
-    else
-    {
-      if (spriteMask)
-        compositeChunkBytes(pixels, layer1, layer2, mask, spriteMask, true);
-      else
-        compositeChunkBytes(pixels, layer1, layer2, mask, 0, false);
 
       pixels += 32;
       layer1 += 32;
@@ -3284,6 +3269,18 @@ static void __time_critical_func(textRowBorder)(PICO9918_INST_ARG const int t1Sc
   }
 }
 
+static inline int realignLayer(uint8_t* buffer, const int scroll, const bool wide)
+{
+  const int aligned = scroll & ~3;
+  PICO9918_REALIGN_WAIT(PICO9918_REALIGN);
+  if (scroll != aligned)
+  {
+    PICO9918_REALIGN_START(PICO9918_REALIGN, buffer + aligned, buffer + scroll,
+                           wide ? SCANLINE_BYTES_MAX : TMS9918_PIXELS_X);
+  }
+  return aligned;
+}
+
 /** \brief generate a Graphics I or Graphics II mode scanline */
 static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint16_t y,
                                                                    uint8_t pixels[TMS9918_PIXELS_X])
@@ -3336,9 +3333,12 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
                          !((TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED1) & PICO9918_R49_ECM_TILE) >> 4) &&
                          (bmlInTile1 || !(bmlCtlReg & PICO9918_R31_BML_ENABLE));
 
+      int t1Read = t1Scroll, t2Read = t2Scroll;
+
       if (tile2Enabled && !blend)
       {
         f18a_tile2_scan_line(PICO9918_INST y, false);
+        if (tile1Enabled && !underLayer) t2Read = realignLayer(tms9918->tileLayer2Buffer, t2Scroll, wide);
         tmsCopyAlignMask(tms9918->finalMask, tms9918->layerSelectionMask, t1Scroll - t2Scroll);
       }
 
@@ -3351,6 +3351,7 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
         if (textRow)
           textRowBorder(PICO9918_INST t1Scroll, wide ? TEXT80_PADDING_PX : TEXT_PADDING_PX,
                         wide ? SCANLINE_BYTES_MAX : TMS9918_PIXELS_X);
+        if (!underLayer) t1Read = realignLayer(tms9918->tileLayer1Buffer, t1Scroll, wide);
       }
 
       if (tile2Enabled && !blend)
@@ -3364,22 +3365,25 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
         tms9918->layerSelectionMask[(end - 1) >> 5] &= ~(0xffffffffu >> (end & 0x1f));
       }
 
-      /* WARNING: the scroll test keeps the handed-out line word-aligned. A caller may read it a
-         word at a time, and on Cortex-M0+ an unaligned word load HardFaults rather than running slow */
-      if (tile1Enabled && (!tile2Enabled || blend) && !underLayer && !(t1Scroll & 3) &&
+      /* WARNING: t1Read, not t1Scroll, keeps the handed-out line word-aligned. A caller may read it
+         a word at a time, and on Cortex-M0+ an unaligned word load HardFaults rather than running slow */
+      if (tile1Enabled && (!tile2Enabled || blend) && !underLayer &&
           (bmlInTile1 || !(bmlCtlReg & PICO9918_R31_BML_ENABLE)))
       {
-        uint8_t* line = tms9918->tileLayer1Buffer + t1Scroll;
+        uint8_t* line = tms9918->tileLayer1Buffer + t1Read;
 
         if (tms9918->scanlineHasSprites)
+        {
+          PICO9918_REALIGN_WAIT(PICO9918_REALIGN);
           overlaySpritesOnTile1((uint32_t*)PICO9918_ASSUME_ALIGNED(line, 4),
                                 (const uint32_t*)PICO9918_ASSUME_ALIGNED(pixels, 4), wide);
+        }
 
         pico9918_cached_line_source = line;
       }
       else if (tile1Enabled)
       {
-        compositeAlignedTileBuffers(PICO9918_INST pixels, t1Scroll, t2Scroll, wide);
+        compositeAlignedTileBuffers(PICO9918_INST pixels, t1Read, t2Read, wide);
       }
       else if (tile2Enabled)
       {
@@ -3530,6 +3534,7 @@ PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INS
   /* pixels[] must be complete, and owned by nobody, when we return */
   PICO9918_FILL32_WAIT(PICO9918_FILL_LINE);
   PICO9918_COPY_WAIT(PICO9918_COPY);
+  PICO9918_REALIGN_WAIT(PICO9918_REALIGN);
 
   return tempStatus;
 }
