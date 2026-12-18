@@ -79,10 +79,12 @@ endPart:
 ;            state at CSW going low in the high 16-bits
 ;            state at CSW going high in the low 16-bits
 ;
-;            LOAD-BEARING: MODE is sampled one cycle after the falling edge.
-;            th(WL-A) guarantees it for only 30 ns, so any delay before that
-;            sample lands outside the window and control writes reach the data
-;            port. The confirm delay belongs after it, never before.
+;            LOAD-BEARING: MODE is sampled three cycles (~12 ns) after the
+;            falling edge, where the original TMS9918A takes it (10-15 ns).
+;            Earlier refuses a MODE that lags /CSW by a few ns, which the
+;            original accepts; th(WL-A) guarantees MODE for only 30 ns, so later
+;            lets control writes reach the data port. The rest of the confirm
+;            delay belongs after the sample, never before.
 ;
 ; fifo isr   0b|x|m|w|r|xxxx|dddddddd|x|m|w|r|xxxx|dddddddd|
 ;              | |o|r|e|    |  CD0-7 | | | | |    |  CD0-7 |
@@ -94,8 +96,8 @@ endPart:
 .define public CSW_PIN 27
 
 waitStart:
-  wait 0 gpio CSW_PIN       ; wait for CSW to go active (low)
-  mov y, pins         [7]   ; grab the initial (mode) state, one cycle after the edge
+  wait 0 gpio CSW_PIN [2]   ; wait for CSW to go active (low)
+  mov y, pins         [5]   ; grab the initial (mode) state, three cycles after the edge
   jmp pin waitStart         ; CSW back HIGH already: a glitch, not a cycle
 pollWriteLoop:
   mov x, pins               ; continuously grab pin state
