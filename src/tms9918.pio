@@ -104,7 +104,7 @@ pollWriteLoop:
   jmp pin captureWrite      ; and wait for csw high
   jmp pollWriteLoop
 captureWrite:
-  nop                 [13]  ; ~56 ns debounce delay for CSW settling
+  nop                 [22]  ; ~95 ns: the original never ends a write on a shorter HIGH
   jmp pin confirmed         ; if CSW still HIGH, it's stable
   jmp pollWriteLoop         ; if CSW bounced back LOW, retry
 confirmed:
