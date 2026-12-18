@@ -1733,15 +1733,15 @@ static PICO9918_PIXEL_T refSwatch(uint16_t pram)
   return (PICO9918_PIXEL_T)((b << 8) | (g << 4) | r);
 }
 
-/* Replay of renderPalette: "PAL:" at leftXPos, then all 64 entries as seven
- * pixels of colour and one black, black throughout on row 5. */
+/* Replay of renderPalette: from leftXPos, all 64 entries as eight pixels of colour
+ * and one black, black throughout on row 5. */
 static void refPalettePanel(int row, PICO9918_PIXEL_T* pixels)
 {
-  int x = refRenderText((uint16_t)row, "PAL:", 2, 0, labelColor, pixels);
+  int x = 2;
   for (int c = 0; c < 64; ++c)
   {
     const PICO9918_PIXEL_T sw = (row < 5) ? refSwatch(PICO9918_PRAM(tms9918)[c]) : 0;
-    for (int i = 0; i < 7; ++i) pixels[x++] = sw;
+    for (int i = 0; i < 8; ++i) pixels[x++] = sw;
     pixels[x++] = 0;
   }
 }
@@ -2020,10 +2020,9 @@ static void overlayPanelCase(const char* label, bool registers, bool address,
      * independent evidence, so those columns stay as the library left them and
      * are covered by the digest alone (see the group note).
      *
-     * The two modelled parts are rebuilt IN THE LIBRARY'S ORDER - palette strip,
-     * then register panel - because their column spans OVERLAP, so whichever is
-     * drawn second wins. Each part is rebuilt over the prefill, i.e. over the same
-     * input the library saw. */
+     * Each part is rebuilt over the prefill, i.e. over the same input the library
+     * saw. Their spans do not meet: the strip ends at pixel 578 and the register
+     * panel starts at REF_REG_PANEL_X. */
     memcpy(ovRef, ovLib, sizeof(ovRef));
 
     const int panelY = (int)y - 1;
