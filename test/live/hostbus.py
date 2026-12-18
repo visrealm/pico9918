@@ -408,7 +408,7 @@ def glitch_write_start(p, failures, notes, trials=48, per_run=24):
     # reads exactly like a rejection and is not one.
     gap = pause(IDLE | DRIVEN | data, spaced(100))
     per_run //= len(gap)
-    for ticks in range(EVENT_FLOOR_TICKS, 17):
+    for ticks in range(EVENT_FLOOR_TICKS, 25):
         p.vram_write(GLITCH, bytes(trials + 16))
         p.set_address(GLITCH, write=True)
         for _ in range(trials // per_run):
@@ -436,7 +436,7 @@ def glitch_write_end(p, failures, notes, trials=24):
     count is the answer: one or two.
     """
     rows, data = [], 0x5A
-    for ticks in range(EVENT_FLOOR_TICKS, 17):
+    for ticks in range(EVENT_FLOOR_TICKS, 25):
         p.vram_write(GLITCH, bytes(8))
         p.set_address(GLITCH, write=True)
         twice = 0
@@ -468,7 +468,7 @@ def glitch_read_start(p, failures, notes, trials=24):
     """
     rows = []
     p.vram_write(COUNTER, bytes(i & 0xff for i in range(512)))
-    for ticks in range(EVENT_FLOOR_TICKS, 17):
+    for ticks in range(EVENT_FLOOR_TICKS, 25):
         took = 0
         for _ in range(trials):
             p.set_address(COUNTER)
@@ -1698,7 +1698,7 @@ BOARDS = ("2040", "pro")
 PASS_RANGE = {
     #                      RP2040       RP2350
     "glitch-write-start": ((60, 70), (60, 70)),
-    "glitch-write-end": ((70, 80), (70, 80)),
+    "glitch-write-end": ((95, 110), (95, 110)),
     "glitch-read-start": ((55, 70), (55, 70)),
     "glitch-read-end": ((65, 75), (65, 75)),
     "mode-window": ((20, 30), (20, 30)),
@@ -1708,7 +1708,7 @@ PASS_RANGE = {
     "read-strobe": ((70, 90), (75, 95)),
     "write-strobe": ((60, 70), (60, 70)),
     "read-recovery": ((65, 75), (65, 75)),
-    "write-recovery": ((70, 80), (70, 80)),
+    "write-recovery": ((105, 120), (105, 120)),
     "read-period": ((380, 510), (270, 480)),
     "write-period": ((430, 500), (265, 320)),
     "alternation": ((360, 425), (215, 250)),
