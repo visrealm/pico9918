@@ -483,6 +483,33 @@ def glitch_read_start(p, failures, notes, trials=24):
     return rows
 
 
+def notched_read(p, failures, notes, trials=8):
+    """A /CSR fall that rings HIGH and then holds LOW is one read, with its byte.
+
+    The regression test for v1.3.0 abandoning the whole strobe when its settle
+    check landed on the ring, which left the host reading an undriven bus.
+    """
+    checks = 0
+    base = COUNTER + 0x33
+    p.vram_write(COUNTER, bytes(i & 0xff for i in range(512)))
+    for first in range(EVENT_FLOOR_TICKS, 9):
+        for notch in range(EVENT_FLOOR_TICKS, 9):
+            for _ in range(trials):
+                p.set_address(base)
+                got = bytes.fromhex(events(p, [(IDLE | DRIVEN | POISON, 40), (IDLE, 32),
+                                               (CSR_LOW, first), (IDLE, notch),
+                                               (CSR_LOW, 60), (IDLE, 260)])["data"])
+                after = p.read_port(PORT_DATA, 1)[0]
+                checks += 1
+                if got[4] != base & 0xff or after != (base + 1) & 0xff:
+                    failures.append("/CSR LOW %g ns, HIGH %g ns, then LOW: read %#04x and "
+                                    "then %#04x, want %#04x then %#04x"
+                                    % (first * p.tick_ns, notch * p.tick_ns, got[4], after,
+                                       base & 0xff, (base + 1) & 0xff))
+    notes.append("/CSR ringing HIGH 25-40 ns after a 25-40 ns fall is one read, with its byte")
+    return checks
+
+
 def read_end_rows(p, failures, widths, trials):
     rows = []
     for ticks in widths:
@@ -1631,6 +1658,7 @@ GROUPS = {
     "glitch-write-start": glitch_write_start,
     "glitch-write-end": glitch_write_end,
     "glitch-read-start": glitch_read_start,
+    "notched-read": notched_read,
     "glitch-read-end": glitch_read_end,
     "conformance": conformance,
     "mode-flip": mode_flip,
@@ -1659,7 +1687,7 @@ GROUPS = {
 # STRESS engine they ride writes over all of VRAM.
 ORDER = ("walking", "address", "wrap", "readahead", "register", "latch", "status",
          "palette-port", "phantom", "conformance", "mode-flip", "glitch-write-start", "glitch-write-end",
-         "glitch-read-start", "glitch-read-end", "drive",
+         "glitch-read-start", "notched-read", "glitch-read-end", "drive",
          "mode-window", "mode-release", "control-gap", "read-window", "write-window",
          "read-strobe", "write-strobe", "read-recovery", "write-recovery", "read-period",
          "write-period", "alternation", "read-burst", "write-burst", "display", "profiles")

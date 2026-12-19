@@ -52,6 +52,22 @@ firmware image carries both.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
 
+## v1.3.1 - unreleased
+
+Not released yet; beta 1 is in preparation. Host bus fixes for machines that v1.3.0 read or wrote
+unreliably and v1.2.2 did not.
+
+### Fixed
+
+* A read whose `/CSR` rings back high just after falling is no longer lost. v1.3.0 stopped driving
+  the bus for the rest of that strobe, so the host read an undriven byte and the read did not
+  count. On a ColecoVision this can show as random bytes zeroed in Pletter-unpacked screens, such as
+  the PiCOLECO title and the configurator logo, varying from boot to boot.
+* MODE is sampled where the original TMS9918A takes it, about 12 ns after `/CSW` falls, so a host
+  whose MODE lags `/CSW` by a few nanoseconds still reaches the control port.
+* A write needs `/CSW` high for about 95 ns to end, so a notch the original TMS9918A ignores is no
+  longer a second write.
+
 ## v1.3.0 - 2026-12-05
 
 The largest F18A release since F18A support arrived. Every display mode now runs through one shared tile pipeline instead of carrying
