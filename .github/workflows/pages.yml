@@ -1,0 +1,88 @@
+name: Pages
+
+# Publishes main's docs/ as before, plus one configurator per minor version at
+# /config/vX.Y/: the releases/vX.Y branch while it exists, else that minor's
+# newest tag. Every branch carries this file; a release branch's copy only
+# dispatches main's, so the site is always built by main's workflow.
+
+on:
+  push:
+    branches: [ main, 'releases/**' ]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Add a configurator for each minor version
+        run: |
+          git config versionsort.suffix -
+          list=docs/config/versions.md
+          printf -- '---\ntitle: PICO9918 Configurator Versions\n---\n\n# Configurator versions\n\n- [main](../)\n' > "$list"
+          declare -A seen
+          add() {
+            mkdir -p "docs/config/$1"
+            git archive "$2" docs/config | tar -x --strip-components=2 -C "docs/config/$1"
+            printf -- '- [%s](%s/) - %s\n' "$1" "$1" "$3" >> "$list"
+            seen[$1]=1
+          }
+          for ref in $(git for-each-ref --sort=-version:refname --format='%(refname:strip=3)' 'refs/remotes/origin/releases/*'); do
+            if git cat-file -e "origin/$ref:docs/config/index.html" 2>/dev/null; then
+              add "${ref#releases/}" "origin/$ref" "$ref"
+            fi
+          done
+          for tag in $(git tag -l 'v*' --sort=-version:refname); do
+            minor=$(sed -E 's/^(v[0-9]+\.[0-9]+).*/\1/' <<< "$tag")
+            if [ -z "${seen[$minor]}" ] && git cat-file -e "$tag:docs/config/index.html" 2>/dev/null; then
+              add "$minor" "$tag" "$tag"
+            fi
+          done
+          cat "$list"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - uses: actions/upload-pages-artifact@v3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
