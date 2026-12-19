@@ -57,7 +57,7 @@ pullLoop:
   ; any later leaves it relaying an undriven input onto the host bus.
   out pindirs, 8
   out pins, 8   [6] ; data byte; with the line above, ~32 ns of CSR settling
-  jmp pin waitRelease ; CSR bounced back HIGH: release the bus and re-arm
+  jmp pin bounced     ; CSR bounced back HIGH: release the bus and wait for LOW
 
   in pins, 1        ; read MODE pin (debounce verified, CSR is stable LOW)
   mov y, isr        ; y contains MODE state
@@ -71,6 +71,13 @@ endPart:
   in y, 1           ; TRAP: the MODE acted on above, never a fresh sample
   push              ; push ^^^ back to cpu to process
 .wrap
+
+; TRAP: never via waitRelease. A ring on the /CSR fall is HIGH only briefly, and
+; waiting there for the strobe to end leaves the whole read undriven.
+bounced:
+  mov osr, null
+  out pindirs, 8
+  jmp pullLoop
 
 ; -----------------------------------------------------------------------------
 ; tmsWrite - monitor the CSW pin and pass on pin state via FIFO
