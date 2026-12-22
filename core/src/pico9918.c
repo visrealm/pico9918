@@ -3645,6 +3645,9 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
       // reset palette, etc as well?
       if (value & 0x40)
       {
+#if PICO9918_V9938_BASE
+        if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
         tms9918->configDirty    = true;
         tms9918->configVdpDirty = true;
       }
