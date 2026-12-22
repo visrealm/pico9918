@@ -27,6 +27,14 @@
 
 #include "pico/stdlib.h"
 
+#if PICO9918_V9938_BASE
+#define V9938_BANNER_FRAMES 180
+
+volatile uint8_t v9938WideCount;
+static uint8_t v9938WideShown;
+static uint8_t v9938BannerFrames;
+#endif
+
 /** \brief blank VRAM and park the scanline register through the vertical porch */
 static void tmsPorch(void)
 {
@@ -63,6 +71,19 @@ static void tmsEndOfFrame(uint32_t frameNumber)
      re-test the interlace condition would duplicate the library's ownership rule. */
   params->vPixelScale    = display.vPixelScale;
   params->vVirtualPixels = display.vVirtualPixels;
+
+#if PICO9918_V9938_BASE
+  const uint8_t wideCount = v9938WideCount;
+  if (wideCount != v9938WideShown)
+  {
+    v9938WideShown    = wideCount;
+    v9938BannerFrames = V9938_BANNER_FRAMES;
+  }
+  else if (v9938BannerFrames)
+  {
+    --v9938BannerFrames;
+  }
+#endif
 
   // R50 owns the CRT dim, which the config block only seeds; sampled, as a write has no hook
   vga->scanlines = (TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED2) & PICO9918_R50_VSCANLINES) &&
@@ -121,6 +142,13 @@ static void __time_critical_func(tmsScanline)(uint16_t y, VgaParams* params, uin
     PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
     RENDER_CENTERED(y, "OPEN CONFIGURATOR TO CONFIRM NEW SETTINGS", 8, BANNER_FG, pixels);
   }
+#if PICO9918_V9938_BASE
+  else if (v9938BannerFrames)
+  {
+    PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
+    RENDER_CENTERED(y, "V9938 MODE", 8, BANNER_FG, pixels);
+  }
+#endif
 
   if (tms9918->config[PICO9918_CONF_DIAG])
   {

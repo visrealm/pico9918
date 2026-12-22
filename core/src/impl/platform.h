@@ -186,6 +186,10 @@
 #define PICO9918_HOST_STATUS_VISIBLE() ((void)0)
 #endif
 
+#ifndef PICO9918_HOST_V9938_WIDE
+#define PICO9918_HOST_V9938_WIDE() ((void)0)
+#endif
+
 
 /*
  * Optional per-scanline capture seams for a host test harness (the PICO9918's

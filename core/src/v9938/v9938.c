@@ -61,6 +61,7 @@ static PICO9918_NOINLINE void __time_critical_func(setWidth)(PICO9918_INST_ARG u
 {
   pico9918_v9938_t* const v = &tms9918->v9938;
   v->wide                   = wide;
+  if (wide) PICO9918_HOST_V9938_WIDE();
   for (unsigned i = 0; i < sizeof(v->raw); ++i)
   {
     const uint8_t full       = wide ? v->raw[i] : TMS_REGISTER(tms9918, i);

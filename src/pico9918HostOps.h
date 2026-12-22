@@ -170,6 +170,12 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
   } while (0)
 #endif
 
+#if PICO9918_V9938_BASE
+/** \brief switches to V9938 register widths, for the renderer's banner */
+extern volatile uint8_t v9938WideCount;
+#define PICO9918_HOST_V9938_WIDE() (++v9938WideCount)
+#endif
+
 
 /*
  * Per-scanline capture seams for test/live (PICO9918_LIVE_TEST builds only).
