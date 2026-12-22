@@ -139,8 +139,9 @@ typedef enum
   PICO9918_CONF_F18A_MODE        = 22, // PICO9918_F18A_ALLOW / _BLOCK
 
   PICO9918_CONF_DIAG_CONFIG      = 23,
+  PICO9918_CONF_HOST_MACHINE     = 24, // pico9918_host_machine_t
 
-  // 24-127: free
+  // 25-127: free
 
   PICO9918_CONF_PALETTE_IDX_0  = 128,
   PICO9918_CONF_PALETTE_IDX_15 = PICO9918_CONF_PALETTE_IDX_0 + 32, // 16x 2 bytes
@@ -182,6 +183,18 @@ typedef enum
   PICO9918_PENDING_STATE_PENDING   = 0x9E,
   PICO9918_PENDING_STATE_ARMED     = 0xA0,
 } pico9918_pending_state_t;
+
+/** \brief PICO9918_CONF_HOST_MACHINE values, stamped by the configurator on every save */
+typedef enum
+{
+  PICO9918_HOST_UNKNOWN      = 0,
+  PICO9918_HOST_TI99         = 1,
+  PICO9918_HOST_COLECO       = 2,
+  PICO9918_HOST_MSX          = 3,
+  PICO9918_HOST_NABU         = 4,
+  PICO9918_HOST_SG1000       = 5,
+  PICO9918_HOST_CREATIVISION = 6,
+} pico9918_host_machine_t;
 
 /**
  * \brief bytes in a pending record: the state, then one slot per tracked field

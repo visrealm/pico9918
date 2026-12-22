@@ -62,6 +62,9 @@ saveOptions: PROCEDURE
     IF tempConfigValues(PICO9918_CONF_VDP_BASE) = 1 THEN GOSUB mde1Refresh
 #endif
 
+    tempConfigValues(PICO9918_CONF_HOST_MACHINE) = HOST_MACHINE
+    VDP_CONFIG(PICO9918_CONF_HOST_MACHINE) = HOST_MACHINE
+
     ' factory reset takes the FORCED path so the user isn't asked to confirm
     ' a change they just chose
     IF g_resetPending THEN

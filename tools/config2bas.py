@@ -21,7 +21,7 @@ import argparse
 
 
 # the enums the configurator needs, in emission order
-ENUM_NAMES = ('pico9918_config_option_t', 'pico9918_pending_state_t')
+ENUM_NAMES = ('pico9918_config_option_t', 'pico9918_pending_state_t', 'pico9918_host_machine_t')
 
 ENTRY_RE = re.compile(
     r"^\s*(?P<name>PICO9918_[A-Z0-9_]+)\s*=\s*(?P<expr>[^,/]+?)\s*,?"
