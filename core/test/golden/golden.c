@@ -799,7 +799,7 @@ static void sceneF18aGfx2(void)
  * registers) and commits the unlocked mode by rendering a throwaway line,
  * then calls pico9918_reset() through the public API. The captured lines
  * are rendered WITHOUT the mode nudge sceneBegin() applies, so whatever the
- * reset path leaves behind (display off, backdrop 15, default palette, stale
+ * reset path leaves behind (display off, backdrop 0, default palette, stale
  * cached mode) is golden-file contract - independent of scene order. */
 static void sceneRawReset(void)
 {
