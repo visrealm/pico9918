@@ -76,7 +76,9 @@ static void fillPixels(PICO9918_PIXEL_T* pixels, uint32_t count, PICO9918_PIXEL_
 }
 
 /* SR0 below the frame flag after one scanline and a vertical blank, from 32 sprites
-   pitch lines apart with the list terminated at stop - or not at all, past 31 */
+   pitch lines apart with the list terminated at stop - or not at all, past 31. The cases
+   run on it below are the fifth-sprite tests of wavemotion-dave's TI-99/4A acid test,
+   https://github.com/wavemotion-dave/ti-acid */
 static uint8_t spriteStatus(PICO9918_INST_ARG uint8_t stop, uint8_t pitch)
 {
   pico9918_write_register_value(PICO9918_INST TMS_REG_0, 0);
