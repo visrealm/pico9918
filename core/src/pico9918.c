@@ -234,12 +234,6 @@ static inline uint16_t tmsPatternTableAddr(pico9918_t* tms9918)
   return (TMS_REGISTER(tms9918, TMS_REG_PATTERN_TABLE) & mask) << 11;
 }
 
-/** \brief sprite attribute table base address */
-static inline uint16_t tmsSpriteAttrTableAddr(pico9918_t* tms9918)
-{
-  return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;
-}
-
 /** \brief sprite pattern table base address */
 static inline uint16_t tmsSpritePatternTableAddr(pico9918_t* tms9918)
 {

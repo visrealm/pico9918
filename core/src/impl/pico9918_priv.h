@@ -405,6 +405,12 @@ struct pico9918_s
 _Static_assert(offsetof(struct pico9918_s, vram) == 0,
                "vram offset moved - PICO9918_MAP_* and the GPU MPU guard ranges both break");
 
+/** \brief sprite attribute table base address */
+static inline uint16_t tmsSpriteAttrTableAddr(pico9918_t* tms9918)
+{
+  return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;
+}
+
 static inline uint8_t pico9918_scan_sprite_limit(const pico9918_t* t)
 {
   if (PICO9918_HAS(t, PICO9918_FEAT_CONFIG))

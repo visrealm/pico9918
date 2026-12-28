@@ -183,7 +183,21 @@ void pico9918_frame_raise_end_of_frame_int(PICO9918_INST_ONLY_ARG)
     pico9918_diag_config_updated(PICO9918_INST_ONLY);
   }
 
-  pico9918_frame_update_interrupts(PICO9918_INST PICO9918_SR0_INT);
+  uint32_t tempStatus = PICO9918_SR0_INT;
+
+  /* TRAP: an F18A's scan counter reads zero here, so only a device limited like a TMS9918A names a sprite */
+  if (TMS_REGISTER(tms9918, PICO9918_REG_MAX_SCAN_SPRITES) == MAX_SCANLINE_SPRITES)
+  {
+    const uint8_t* spriteAttr = tms9918->vram.bytes + tmsSpriteAttrTableAddr(tms9918);
+
+    while (*spriteAttr != LAST_SPRITE_YPOS && tempStatus < (PICO9918_SR0_INT | PICO9918_SR0_SPRITE_NUM))
+    {
+      spriteAttr += SPRITE_ATTR_BYTES;
+      ++tempStatus;
+    }
+  }
+
+  pico9918_frame_update_interrupts(PICO9918_INST (uint8_t)tempStatus);
 }
 
 /** \brief see the header. It takes no display line: the body never reads one. */
