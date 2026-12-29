@@ -520,10 +520,8 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
 
     if (data & 0x80) /* register */
     {
-      if ((data & 0x40) == 0) // 64 registers, so only bit 6 is reserved
-      {
-        pico9918_write_reg_value_impl(PICO9918_INST data, tms9918->regWriteStage0Value);
-      }
+      /* the TMS9918A and F18A both ignore bit 6 here, so 11rrrrrr writes a register too */
+      pico9918_write_reg_value_impl(PICO9918_INST data & 0xbf, tms9918->regWriteStage0Value);
     }
     else /* address */
     {
