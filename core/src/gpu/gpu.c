@@ -770,6 +770,24 @@ bool pico9918_debug_gpu_step_n(PICO9918_INST_ARG uint32_t instructions, pico9918
 
 #endif
 
+#ifdef PICO_BUILD
+/*
+ * TRAP: an idle core 0 waits here, in scratch, because polling flat out from the main banks stalls
+ * core 1's renderer by about 0.5us a line. It has to end on a start: F18A detection reads the
+ * program's result back within a few microseconds.
+ */
+static PICO9918_NOINLINE void PICO9918_SECTION_SCRATCH_Y(gpu_rest) gpuRest(PICO9918_INST_ONLY_ARG)
+{
+#if PICO9918_V9938_BASE
+  if (tms9918->v9938.cmd.op) return;
+#endif
+  for (uint32_t n = 24; n && !tms9918->restart; --n)
+  {
+    busy_wait_at_least_cycles(12);
+  }
+}
+#endif
+
 /*
  * GPU main loop - runs indefinitely, call from a dedicated core/thread.
  */
@@ -777,6 +795,9 @@ void pico9918_gpu_loop(PICO9918_INST_ONLY_ARG)
 {
   while (1)
   {
+#ifdef PICO_BUILD
+    gpuRest(PICO9918_INST_ONLY);
+#endif
     pico9918_gpu_step(PICO9918_INST_ONLY);
   }
 }
