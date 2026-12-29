@@ -12,9 +12,9 @@ Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO
 
 ## v2.0.0 - unreleased
 
-Not released yet; alpha 2 is in preparation. A second VDP underneath the F18A: the board can be a
-Yamaha V9938 instead of a TMS9918A, selected in the configuration, with the TMS9918A the default. One
-firmware image carries both.
+Not released yet; alpha 3 is the newest pre-release. A second VDP underneath the F18A: the board can
+be a Yamaha V9938 instead of a TMS9918A, selected in the configuration, with the TMS9918A the
+default. One firmware image carries both.
 
 ### Added
 
@@ -39,6 +39,17 @@ firmware image carries both.
   GPU, which drives the command engine at once and has drawing functions for 3D: projection,
   back-face flags, clipped edge lists, filled polygons, points, and a chain that runs a frame from
   one trigger. See [docs/V9938-GPU.md](docs/V9938-GPU.md).
+* A dim `V9938` tag in the top border for a moment when software first uses the V9938's own
+  registers.
+
+### Changed
+
+* Faster scanlines on both boards.
+* The diagnostic overlay has separate `GPU` and `CMD` rows, a one-row palette, and its own setting
+  for the Configuration panel.
+* With four sprites a line and no fifth, status register 0 names the sprite where the scan stopped,
+  as the original TMS9918A does, rather than 0. A board that allows more sprites still reports 0,
+  as the F18A does.
 
 ### Known limitations
 
