@@ -74,6 +74,32 @@ static void fillPixels(PICO9918_PIXEL_T* pixels, uint32_t count, PICO9918_PIXEL_
 {
   for (uint32_t i = 0; i < count; ++i) pixels[i] = value;
 }
+
+/* SR0 below the frame flag after one scanline and a vertical blank, from 32 sprites
+   pitch lines apart with the list terminated at stop - or not at all, past 31. The cases
+   run on it below are the fifth-sprite tests of wavemotion-dave's TI-99/4A acid test,
+   https://github.com/wavemotion-dave/ti-acid */
+static uint8_t spriteStatus(PICO9918_INST_ARG uint8_t stop, uint8_t pitch)
+{
+  pico9918_write_register_value(PICO9918_INST TMS_REG_0, 0);
+  pico9918_write_register_value(PICO9918_INST TMS_REG_1, TMS_R1_RAM_16K | TMS_R1_DISP_ACTIVE);
+  pico9918_write_register_value(PICO9918_INST TMS_REG_SPRITE_ATTR_TABLE, 0x20);
+
+  pico9918_set_address_write(PICO9918_INST 0x1000);
+  for (uint8_t i = 0; i < 32; ++i)
+  {
+    pico9918_write_data(PICO9918_INST i == stop ? 0xd0 : (uint8_t)(i * pitch));
+    pico9918_write_data(PICO9918_INST (uint8_t)(i * 8));
+    pico9918_write_data(PICO9918_INST 0);
+    pico9918_write_data(PICO9918_INST 0x0f);
+  }
+
+  pico9918_read_status(PICO9918_INST_ONLY);
+  pico9918_frame_update_interrupts(PICO9918_INST pico9918_scan_line(PICO9918_INST 1));
+  pico9918_frame_raise_end_of_frame_int(PICO9918_INST_ONLY);
+
+  return pico9918_read_status(PICO9918_INST_ONLY) & (PICO9918_SR0_5S | PICO9918_SR0_SPRITE_NUM);
+}
 #endif
 
 int main(void)
@@ -118,6 +144,33 @@ int main(void)
   {
     printf("a TMS9918A honoured the unlock\n");
     return 1;
+  }
+
+  /* With no fifth sprite a TMS9918A names the sprite its scan stopped at, and so does a
+     locked PICO9918 at four sprites a line. An F18A's counter reads zero, so it names none.
+     The PICO9918 goes first, while VR30 still holds the limit its settings block gave it. */
+  static const struct
+  {
+    uint8_t stop, pitch, base, f18a;
+  } scans[] = {{5, 5, 5, 0}, {20, 5, 20, 0}, {32, 5, 31, 0}, {5, 0, 0x44, 0x44}};
+
+  static const pico9918_chip_t chips[] = {PICO9918_CHIP_PICO9918, PICO9918_CHIP_TMS9918,
+                                          PICO9918_CHIP_TMS9918A, PICO9918_CHIP_F18A};
+
+  for (unsigned c = 0; c < sizeof(chips) / sizeof(chips[0]); ++c)
+  {
+    const pico9918_chip_t chip = chips[c];
+    pico9918_set_chip(PICO9918_INST chip);
+    for (unsigned i = 0; i < sizeof(scans) / sizeof(scans[0]); ++i)
+    {
+      const uint8_t want = chip == PICO9918_CHIP_F18A ? scans[i].f18a : scans[i].base;
+      const uint8_t got  = spriteStatus(PICO9918_INST scans[i].stop, scans[i].pitch);
+      if (got != want)
+      {
+        printf("chip %d sprite scan %u: status 0x%02x, not 0x%02x\n", (int)chip, i, got, want);
+        return 1;
+      }
+    }
   }
 
   pico9918_set_chip(PICO9918_INST PICO9918_CHIP_PICO9918);

@@ -534,6 +534,21 @@ static void f18aLeftovers(void)
   checkAt("sprite table from R#11's two bits", 10, 40, 5, line(10)[40]);
 }
 
+static void frameEndNumber(void)
+{
+  setup("G1 frame end", G1, 0);
+  for (unsigned n = 0; n < 5; ++n) spr1(n, (uint8_t)(20 * n), 0, 0, 1);
+  spr1(5, 208, 0, 0, 0);
+  pico9918_frame_raise_end_of_frame_int(PICO9918_INST_ONLY);
+  check("number", PICO9918_SR0_INT | 5, status(0));
+
+  setup("G4 frame end", G4, 0);
+  for (unsigned n = 0; n < 5; ++n) spr2(n, (uint8_t)(20 * n), 0, 0, 1);
+  end2(5);
+  pico9918_frame_raise_end_of_frame_int(PICO9918_INST_ONLY);
+  check("number", PICO9918_SR0_INT, status(0));
+}
+
 static void blankedBitmap(void)
 {
   static const struct
@@ -581,6 +596,7 @@ int main(void)
   hiRes();
   graphics3();
   spriteMode1();
+  frameEndNumber();
   f18aLeftovers();
   blankedBitmap();
 

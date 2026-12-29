@@ -83,6 +83,40 @@ static void arm(void)
 }
 
 /*
+ *   INC  @>2100       05A0 2100
+ *   JMP  $-4          10FD
+ */
+static void loadLoop(void)
+{
+  static const uint8_t program[] = {0x05, 0xa0, 0x21, 0x00, 0x10, 0xfd};
+
+  for (unsigned i = 0; i < sizeof(program); ++i) tms9918->vram.bytes[PROGRAM_AT + i] = program[i];
+
+  tms9918->vram.bytes[RESULT_AT]     = 0;
+  tms9918->vram.bytes[RESULT_AT + 1] = 0;
+}
+
+/* a host stop of a program that never idles, taken between two slices */
+static void testStop(void)
+{
+  loadLoop();
+  arm();
+  if (!pico9918_gpu_step_n(PICO9918_INST 100)) fail("loop-stopped-itself", 1, 0);
+
+  const uint16_t passes = result();
+  regWrite(0x38, 0);
+  if (pico9918_status_value(PICO9918_INST PICO9918_SR_GPU) & 0x80) fail("stopped-still-busy", 0, 0x80);
+  if (pico9918_gpu_step_n(PICO9918_INST 100)) fail("stop-ignored", 0, 1);
+  if (result() != passes) fail("ran-after-stop", passes, result());
+  if (pico9918_gpu_pc(PICO9918_INST_ONLY) != PROGRAM_AT) fail("stop-pc", PROGRAM_AT, pico9918_gpu_pc(PICO9918_INST_ONLY));
+
+  /* and a start that is stopped before anything services it never runs */
+  arm();
+  regWrite(0x38, 0);
+  if (pico9918_gpu_step_n(PICO9918_INST 100) || result() != passes) fail("stopped-start-ran", passes, result());
+}
+
+/*
  *   LI   R1, >8008     0201 8008     the DMA trigger port
  *   LI   R2, >0100     0202 0100
  *   MOV  R2, *R1       C442          any write to >8008 starts the transfer
@@ -308,6 +342,8 @@ int main(void)
   loadProgram();
   arm();
   if (result() != 0) fail("cleared-rate-ran", 0, result());
+
+  testStop();
 
   /* 8. LWPI consumes its immediate and moves nothing, in one slice or stepped: the LI
         after it reaches the register file, and the would-be workspace is untouched. */

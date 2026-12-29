@@ -53,6 +53,14 @@ jobs:
       - uses: ./core/.github/actions/env
       - run: core/tools/ci.sh tms9918
 
+  chip:
+    name: Runtime chip personalities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./core/.github/actions/env
+      - run: core/tools/ci.sh chip
+
   multi:
     name: Multi-instance
     runs-on: ubuntu-latest

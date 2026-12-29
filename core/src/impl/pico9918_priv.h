@@ -349,12 +349,17 @@ struct pico9918_s
 
   uint16_t gpuAddress;
 
+  /* the last host command to the GPU, PICO9918_GPU_CMD_*. Written by the host bus side alone */
+  volatile uint16_t gpuCommand;
+
+#if PICO9918_GPU_BUDGETED
   /* The GPU's status register, across a bounded step and nothing else. run9900 keeps
      it in a local, which is all a run to completion needs; a budget can expire between
      the compare that sets a flag and the jump that reads it, so a resume that started
      from zero would take the wrong branch. Only the portable core takes a budget, so
      only the portable core reads this. */
   uint16_t gpuStatus;
+#endif
 
   /* address or register write stage (0 or 1) */
   uint8_t regWriteStage;
@@ -673,6 +678,23 @@ void pico9918_v9938_cmd_status_read(PICO9918_INST_ARG uint8_t reg);
 uint32_t pico9918_v9938_cmd_pay(PICO9918_INST_ARG uint32_t budget);
 #endif
 #endif
+
+#if PICO9918_V9938_BASE
+typedef uint32_t TableAddr;
+#else
+typedef uint16_t TableAddr;
+#endif
+
+/** \brief sprite attribute table base address */
+static inline TableAddr tmsSpriteAttrTableAddr(pico9918_t* tms9918)
+{
+#if PICO9918_V9938_BASE
+  if (PICO9918_V9938_ACTIVE(tms9918))
+    return ((TableAddr)(TMS_REGISTER(tms9918, PICO9918_V9938_REG_SPR_ATTR_HI) & PICO9918_V9938_R11_SPR_ATTR_HI) << 15) |
+           ((TableAddr)TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) << 7);
+#endif
+  return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;
+}
 
 /**
  * \brief write an address (mode = 1) to the tms9918
