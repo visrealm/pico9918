@@ -71,6 +71,9 @@ unreliably and v1.2.2 did not.
   TMS9918A rather than white as on the F18A. A register reset through R50 still leaves R7 at 0x1F.
 * A GPU stop (R56 = 0) or a new GPU start that lands while the running program is in a DMA is no
   longer lost. The old program used to carry on.
+* A register write whose second byte has bit 6 set is no longer ignored, as on the original TMS9918A
+  and the F18A. Treasure of Tarmin on the TI-99/4A sets its registers this way, and its title screen
+  was garbled.
 
 ## v1.3.0 - 2026-12-05
 
