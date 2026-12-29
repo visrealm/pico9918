@@ -27,6 +27,8 @@ unreliably and v1.2.2 did not.
   longer a second write.
 * Power-on and a host reset clear R7 again, so the backdrop starts black as on the original
   TMS9918A rather than white as on the F18A. A register reset through R50 still leaves R7 at 0x1F.
+* A GPU stop (R56 = 0) or a new GPU start that lands while the running program is in a DMA is no
+  longer lost. The old program used to carry on.
 
 ## v1.3.0 - 2026-12-05
 
