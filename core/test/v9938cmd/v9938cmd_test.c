@@ -691,7 +691,16 @@ static void tiBoot(void)
   check("R#5 narrow", 0x06, TMS_REGISTER(tms9918, 5));
   check("R#6 narrow", 0x00, TMS_REGISTER(tms9918, 6));
 
-  reg(15, 0);
+  for (uint8_t r = 8; r < PICO9918_V9938_REG_CMD; ++r)
+    if (r != PICO9918_V9938_REG_VRAM_PAGE) reg(r, 0);
+  reg(14, 0);
+  reg(15, 0x10);
+  reg(0, 0x87);
+  check("R#2 narrow after strays", 0x00, TMS_REGISTER(tms9918, 2));
+  check("R#0 stray M4 dropped", 0x02, TMS_REGISTER(tms9918, 0));
+  reg(0, 0);
+
+  reg(14, 1);
   check("R#2 wide", 0x70, TMS_REGISTER(tms9918, 2));
   check("R#4 wide", 0x39, TMS_REGISTER(tms9918, 4));
   check("R#5 wide", 0x86, TMS_REGISTER(tms9918, 5));
@@ -705,6 +714,8 @@ static void tiBoot(void)
   check("R#6 narrow after T2", 0x00, TMS_REGISTER(tms9918, 6));
 
   reg(14, 0);
+  check("R#2 narrow on page 0", 0x00, TMS_REGISTER(tms9918, 2));
+  reg(PICO9918_V9938_REG_CMD, 0);
   check("R#2 wide again", 0x70, TMS_REGISTER(tms9918, 2));
   check("R#6 wide again", 0x38, TMS_REGISTER(tms9918, 6));
 }

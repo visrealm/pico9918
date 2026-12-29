@@ -26,8 +26,8 @@ static const uint8_t regValueMask[24] = {
 };
 
 /** TRAP: the TI-99/4A console writes R#2=F0, R#4=F9, R#5=86 and R#6=F8 at power-up; a TMS9918A
-   ignores the high bits, a V9938 puts every table above 0x1C000 */
-static const uint8_t tmsValueMask[7] = {0xFF, 0xFF, 0x0F, 0xFF, 0x07, 0x7F, 0x07};
+   ignores the high bits, a V9938 puts every table above 0x1C000. R#0 loses M4 and M5 */
+static const uint8_t tmsValueMask[7] = {0xF3, 0xFF, 0x0F, 0xFF, 0x07, 0x7F, 0x07};
 
 /** \brief the data book's power-on palette, 0x0GRB at three bits a channel */
 static const uint16_t v9938Palette[16] = {
@@ -99,12 +99,14 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
 
   /* TRAP: a write only a V9938 program makes switches R#0-R#6 to full width, and a
      TMS9918A mode select switches them back - the TI-99/4A quits to its title screen
-     without resetting the VDP, so the console's junk high bits follow any V9938 program */
-  if (reg == 0 || reg >= 8)
-  {
-    const uint8_t wide = (reg >= 8) | ((value & 0x0C) != 0);
-    if (wide != v->wide) setWidth(PICO9918_INST wide);
-  }
+     without resetting the VDP, so the console's junk high bits follow any V9938 program.
+     Other writes above R#7 prove nothing: ColecoVision software sets R#7 as R#15 */
+  uint8_t wide = v->wide;
+  if (reg == 0)
+    wide = (value & 0x0C) && !(value & 0x81);
+  else if (reg == PICO9918_V9938_REG_CMD || (reg == PICO9918_V9938_REG_VRAM_PAGE && value >= 1 && value <= 7))
+    wide = 1;
+  if (wide != v->wide) setWidth(PICO9918_INST wide);
 
   /* R#32-R#46 are the command engine's */
   if (reg >= 32)
