@@ -3436,6 +3436,19 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
   return tempStatus;
 }
 
+#if PICO9918_V9938_BASE
+/** \brief refill a blanked G5, G6 or G7 line with R#7's backdrop in the mode's own pixel layout */
+static PICO9918_NOINLINE void __time_critical_func(blankedBitmapLine)(PICO9918_INST_ARG uint8_t* pixels)
+{
+  const uint8_t r7 = TMS_REGISTER(tms9918, TMS_REG_FG_BG_COLOR);
+  PICO9918_FILL32_WAIT(PICO9918_FILL_LINE);
+  bg = repeatedPalette(pico9918_cached_mode == TMS_MODE_V9938_G7   ? r7
+                       : pico9918_cached_mode == TMS_MODE_V9938_G5 ? ((r7 << 2) & 0x30) | (r7 & 3)
+                                                                   : (r7 & 0x0F) * 0x11);
+  PICO9918_FILL32_TRIGGER(PICO9918_FILL_LINE, pixels);
+}
+#endif
+
 /** \brief generate a scanline */
 PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INST_ARG uint16_t y)
 {
@@ -3531,6 +3544,12 @@ PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INS
 #pragma GCC diagnostic pop
 #endif
   }
+#if PICO9918_V9938_BASE
+  else if (pico9918_cached_mode >= TMS_MODE_V9938_G5)
+  {
+    blankedBitmapLine(PICO9918_INST pixels);
+  }
+#endif
 
   /* pixels[] must be complete, and owned by nobody, when we return */
   PICO9918_FILL32_WAIT(PICO9918_FILL_LINE);

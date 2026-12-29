@@ -534,6 +534,31 @@ static void f18aLeftovers(void)
   checkAt("sprite table from R#11's two bits", 10, 40, 5, line(10)[40]);
 }
 
+static void blankedBitmap(void)
+{
+  static const struct
+  {
+    const char* name;
+    uint8_t r0;
+    uint8_t fill;
+  } modes[] = {{"G5 blanked", G5, 0x12}, {"G6 blanked", G6, 0x66}, {"G7 blanked", G7, 0x96}};
+
+  for (unsigned m = 0; m < sizeof(modes) / sizeof(modes[0]); ++m)
+  {
+    setup(modes[m].name, modes[m].r0, 0);
+    memset(tms9918->vram.bytes, 0xA5, PICO9918_VRAM_BYTES);
+    reg(7, 0x96);
+    reg(1, 0x00);
+    const uint8_t* px = line(20);
+    for (unsigned x = 0; x < 256; ++x)
+    {
+      if (px[x] == modes[m].fill) continue;
+      checkAt("fill", 20, x, modes[m].fill, px[x]);
+      break;
+    }
+  }
+}
+
 int main(void)
 {
   pico9918_init();
@@ -557,6 +582,7 @@ int main(void)
   graphics3();
   spriteMode1();
   f18aLeftovers();
+  blankedBitmap();
 
   if (failures)
   {
