@@ -217,6 +217,15 @@ int main(void)
   }
   pico9918_write_register_value(PICO9918_INST 0, 0x04);
 
+  /* Bit 7 alone selects a register write, so 0xc7 is VR7 as 0x87 is. */
+  pico9918_write_addr(PICO9918_INST 0x5a);
+  pico9918_write_addr(PICO9918_INST 0xc7);
+  if (pico9918_reg_value(PICO9918_INST 7) != 0x5a)
+  {
+    printf("a TMS9918A ignored a register write with bit 6 set: VR7 0x%02x\n", pico9918_reg_value(PICO9918_INST 7));
+    return 1;
+  }
+
   pico9918_write_register_value(PICO9918_INST TMS_REG_1,
                                 TMS_R1_RAM_16K | TMS_R1_DISP_ACTIVE | TMS_R1_MODE_TEXT);
   pico9918_set_chip(PICO9918_INST PICO9918_CHIP_F18A);
@@ -245,6 +254,18 @@ int main(void)
            pico9918_reg_value(PICO9918_INST 0));
     return 1;
   }
+
+  /* The F18A decodes it the same way, the unlock register included. */
+  pico9918_write_addr(PICO9918_INST PICO9918_R57_UNLOCK);
+  pico9918_write_addr(PICO9918_INST 0xc0 | PICO9918_REG_UNLOCK);
+  pico9918_write_addr(PICO9918_INST PICO9918_R57_UNLOCK);
+  pico9918_write_addr(PICO9918_INST 0xc0 | PICO9918_REG_UNLOCK);
+  if (!pico9918_unlocked(PICO9918_INST_ONLY))
+  {
+    printf("an F18A ignored an unlock written with bit 6 set\n");
+    return 1;
+  }
+  pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, 0x00);
 
   /* Unlocked, an F18A reaches enhanced colour in 80 columns, so the wide tier gives it a byte a pixel. */
   pico9918_write_register_value(PICO9918_INST PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);

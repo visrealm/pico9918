@@ -27,6 +27,9 @@ unreliably and v1.2.2 did not.
   longer a second write.
 * Power-on and a host reset clear R7 again, so the backdrop starts black as on the original
   TMS9918A rather than white as on the F18A. A register reset through R50 still leaves R7 at 0x1F.
+* A register write whose second byte has bit 6 set is no longer ignored, as on the original TMS9918A
+  and the F18A. Treasure of Tarmin on the TI-99/4A sets its registers this way, and its title screen
+  was garbled.
 
 ## v1.3.0 - 2026-12-05
 
