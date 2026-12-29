@@ -28,11 +28,11 @@
 #include "pico/stdlib.h"
 
 #if PICO9918_V9938_BASE
-#define V9938_BANNER_FRAMES 180
+#define V9938_TAG_WAIT 10
+#define V9938_TAG_SHOW 90
 
-volatile uint8_t v9938WideCount;
-static uint8_t v9938WideShown;
-static uint8_t v9938BannerFrames;
+/** \brief frames since software settled in V9938 register widths; sticks at the end, so the tag shows once */
+static uint8_t v9938TagFrame;
 #endif
 
 /** \brief blank VRAM and park the scanline register through the vertical porch */
@@ -73,16 +73,8 @@ static void tmsEndOfFrame(uint32_t frameNumber)
   params->vVirtualPixels = display.vVirtualPixels;
 
 #if PICO9918_V9938_BASE
-  const uint8_t wideCount = v9938WideCount;
-  if (wideCount != v9938WideShown)
-  {
-    v9938WideShown    = wideCount;
-    v9938BannerFrames = V9938_BANNER_FRAMES;
-  }
-  else if (v9938BannerFrames)
-  {
-    --v9938BannerFrames;
-  }
+  if (v9938TagFrame < V9938_TAG_WAIT + V9938_TAG_SHOW)
+    v9938TagFrame = (tms9918->v9938.wide || v9938TagFrame >= V9938_TAG_WAIT) ? v9938TagFrame + 1 : 0;
 #endif
 
   // R50 owns the CRT dim, which the config block only seeds; sampled, as a write has no hook
@@ -143,10 +135,11 @@ static void __time_critical_func(tmsScanline)(uint16_t y, VgaParams* params, uin
     RENDER_CENTERED(y, "OPEN CONFIGURATOR TO CONFIRM NEW SETTINGS", 8, BANNER_FG, pixels);
   }
 #if PICO9918_V9938_BASE
-  else if (v9938BannerFrames)
+#define TAG_FG ((uint16_t)(PICO9918_PIXEL_FROM_RGB12(0x8808) & 0x0fff))
+  else if ((uint8_t)(v9938TagFrame - V9938_TAG_WAIT) < V9938_TAG_SHOW)
   {
     PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
-    RENDER_CENTERED(y, "V9938 MODE", 8, BANNER_FG, pixels);
+    RENDER_CENTERED(y, "V9938", 8, TAG_FG, pixels);
   }
 #endif
 
