@@ -608,6 +608,58 @@ static void frameFlags(void)
   reg(19, 0);
 }
 
+static void verticalAdjust(void)
+{
+  static const struct
+  {
+    const char* name;
+    uint8_t r9;
+    uint16_t displayPixels;
+    bool interlaced;
+    uint16_t virtualPixels;
+    int border;
+    int scale;
+  } modes[] = {{"192 lines", 0x00, 480, false, 240, 24, 1}, {"212 lines", 0x80, 480, false, 240, 14, 1},
+               {"384 lines", 0x0C, 480, false, 240, 48, 2}, {"424 lines", 0x8C, 480, false, 240, 28, 2},
+               {"PAL 212", 0x80, 268, true, 268, 28, 1},    {"NTSC 192", 0x00, 220, true, 220, 14, 1},
+               {"NTSC 212", 0x80, 220, true, 220, 4, 1},    {"NTSC 424", 0x8C, 220, true, 220, 4, 1}};
+
+  for (unsigned m = 0; m < sizeof(modes) / sizeof(modes[0]); ++m)
+  {
+    setup(modes[m].name, G4, 0);
+    reg(9, modes[m].r9);
+    for (int v = -7; v <= 8; ++v)
+    {
+      reg(18, (uint8_t)(((v < 0 ? -v : 16 - v) & 15) << 4));
+      pico9918_frame_display_t display = {modes[m].displayPixels, modes[m].interlaced, 1, modes[m].virtualPixels};
+      const pico9918_frame_geometry_t geom = pico9918_frame_geometry(PICO9918_INST &display);
+
+      int want = modes[m].border + v * modes[m].scale;
+      if (want < 0) want = 0;
+      if (want > 2 * modes[m].border) want = 2 * modes[m].border;
+      check("top border", want, geom.vBorder);
+      check("trigger", want + geom.vPixels, geom.triggerScanline);
+    }
+  }
+
+  setup("R#18 frame", G4 | TMS_R0_INT_SCANLINE, 0);
+  reg(9, 0x80);
+  reg(19, 20);
+  for (int v = -7; v <= 8; v += 15)
+  {
+    reg(18, v < 0 ? 0x70 : 0x80);
+    frameFlag(2, 0);
+    check("VR lines", 28, frameFlag(2, 0x40).lines);
+    frameFlag(1, 0);
+    const seen_t fh = frameFlag(1, PICO9918_SR1_HF);
+    check("FH once a frame", 1, fh.lines);
+    check("FH line", 14 + v + 20, fh.first);
+  }
+  reg(9, 0);
+  reg(18, 0);
+  reg(19, 0);
+}
+
 static void blankedBitmap(void)
 {
   static const struct
@@ -657,6 +709,7 @@ int main(void)
   spriteMode1();
   frameEndNumber();
   frameFlags();
+  verticalAdjust();
   f18aLeftovers();
   blankedBitmap();
 

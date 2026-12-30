@@ -273,6 +273,17 @@ pico9918_frame_geometry_t pico9918_frame_geometry(PICO9918_INST_ARG pico9918_fra
                         << (yScale > 1 && PICO9918_V9938_IL_EO(tms9918));
 #endif
   pico9918_v_border = (display->vVirtualPixels - pico9918_v_pixels) / 2;
+#if PICO9918_V9938_BASE
+  if (PICO9918_V9938_ACTIVE(tms9918))
+  {
+    const int border = (int)pico9918_v_border;
+    int adjust       = (TMS_REGISTER(tms9918, PICO9918_V9938_REG_ADJUST) >> 4 ^ 7) - 7;
+    if (pico9918_v_pixels >= 384) adjust *= 2;
+    if (adjust > border) adjust = border;
+    if (adjust < -border) adjust = -border;
+    pico9918_v_border = border + adjust;
+  }
+#endif
 
   pico9918_frame_geometry_t g;
   g.vPixels         = pico9918_v_pixels;

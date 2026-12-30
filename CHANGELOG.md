@@ -57,8 +57,6 @@ default. One firmware image carries both.
   configurator checks for it when the V9938 is selected; without it the V9938 answers ports 0 and 1
   only, and software that writes ports 2 or 3 will not work.
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
-* R#18 (display adjust) moves the picture sideways but not up or down, and only on outputs with a
-  border to move into.
 * Sprite mode 1 on the V9938 sets the collision flag but not the collision coordinates in S#3 to S#6.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
