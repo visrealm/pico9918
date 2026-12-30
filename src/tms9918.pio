@@ -16,20 +16,13 @@
 ;           possible read values already. Each tx FIFO word contains
 ;           the current values for status, read data and pin direction
 ;
-; fifo osr   0b|0000|rrrr|ssssssss|dddddddd|11111111|
-;              |    |reg | status |  data  | pindir |
+; fifo osr   0b|rrrr|ssssssss|111111111111|dddddddd|
+;              |reg | status |   pindirs  |  data  |
 ;
 ;
-; fifo isr  
-; if mode==1 0b|000|rrrr|ssssssss|dddddddd|11111111|m|
-;              |   |reg | status |  data  | pindir |o|
-;              |   |    |        |        |        |d|
-;              |   |    |        |        |        |e|
-;
-; if mode==0 0b|m|
-;              |o|
-;              |d|
-;              |e|
+; fifo isr
+; if mode==1   the osr word above, which the pindirs keep from ever being 0
+; if mode==0   0
 ;
 
 .program tmsRead
@@ -51,12 +44,16 @@ waitRelease:
 pullLoop:
   pull noblock      ; continuously empty the tx fifo
   mov x, osr        ; since we want the latest value
+  out pins, 8       ; data byte, latched but not yet driven
   jmp pin pullLoop
 
   ; TRAP: drive before the settle. U5 turns toward the host on the /CSR edge, so
   ; any later leaves it relaying an undriven input onto the host bus.
-  out pindirs, 8
-  out pins, 8   [6] ; data byte; with the line above, ~32 ns of CSR settling
+  ;
+  ; TRAP: never all eight at once. On some boards eight data lines rising together
+  ; lift /CSR enough to read HIGH below, and the read is dropped.
+  out pindirs, 4 [2]  ; 0x0f
+  out pindirs, 8 [8]  ; 0xff, then ~36 ns of CSR settling
   jmp pin bounced     ; CSR bounced back HIGH: release the bus and wait for LOW
 
   in pins, 1        ; read MODE pin (debounce verified, CSR is stable LOW)
@@ -68,7 +65,6 @@ readStatus:
   out pins, 8       ; output the status byte
   mov isr, x        ; make this status value available
 endPart:
-  in y, 1           ; TRAP: the MODE acted on above, never a fresh sample
   push              ; push ^^^ back to cpu to process
 .wrap
 

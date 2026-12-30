@@ -35,7 +35,7 @@
 /** \brief the byte the read SM answers the next data read with; the ops header pushes it */
 uint8_t nextValue = 0;
 
-/** \brief refill the read SM with the reg/status/data/pindirs word it answers reads from */
+/** \brief refill the read SM with the reg/status/pindirs/data word it answers reads from */
 static void updateTmsReadAhead(void)
 {
   PICO9918_HOST_STATUS_VISIBLE();
@@ -48,13 +48,13 @@ static void __not_in_flash_func(tmsReadIrqHandler)(void)
 {
   uint32_t readVal = TMS_PIO->rxf[tmsReadSm];
 
-  if ((readVal & 0x01) == 0)
+  if (readVal == 0)
   {
     nextValue = pico9918_read_ahead_data_impl();
   }
   else
   {
-    readVal >>= (1 + 16);
+    readVal >>= 20;
     pico9918_status_read_reconcile_impl(readVal >> 8, readVal);
   }
 
@@ -142,7 +142,7 @@ void __in_flash_func(tmsBusInit)(void)
 
   // TRAP: seeds x, but not via pio_set_y's shift-in loop, which leaves the value in
   // the ISR with the counter full. tmsRead needs the ISR empty when it samples MODE.
-  pio_sm_put(TMS_PIO, tmsReadSm, 0x000000ff);
+  pio_sm_put(TMS_PIO, tmsReadSm, 0x000fff00);
   pio_sm_exec(TMS_PIO, tmsReadSm, pio_encode_pull(false, true));
   pio_sm_exec(TMS_PIO, tmsReadSm, pio_encode_mov(pio_x, pio_osr));
 
