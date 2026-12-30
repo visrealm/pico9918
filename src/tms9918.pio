@@ -61,9 +61,13 @@ public start:
   ; TRAP: drive before the settle. U5 turns toward the host on the /CSR edge, so
   ; any later leaves it relaying an undriven input onto the host bus. RP2040 has
   ; no `mov pindirs`: this empties osr, so each bare `out pindirs, 8` releases.
+  ;
+  ; TRAP: never all eight at once. On some boards eight data lines rising together
+  ; lift /CSR enough to read HIGH, and the read is dropped.
   mov osr, ~null
-  out pindirs, 32
-  in pins, 16         [10]  ; the decision: MODE reached the pin 11-20 ns before /CSR
+  out pindirs, 4
+  in pins, 16         [1]   ; the decision: MODE reached the pin 11-20 ns before /CSR
+  out pindirs, 32     [8]
   jmp pin glitch            ; a LOW excursion too short to be a read
   in pins, 8                ; the byte tmsPresent settled on for that MODE; autopush
 .wrap_target
