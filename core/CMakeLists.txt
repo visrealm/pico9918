@@ -70,9 +70,9 @@ if (PICO9918_STEP_CALLBACK)
   set(PICO9918_DEBUG_API ON)
 endif()
 
-# The splash PNG, relative to src/overlay/. The host selects the board-
-# appropriate image; the generator emits the canonical `splash*` symbols either
-# way, so no consuming TU needs a per-board #ifdef.
+# The splash artwork, relative to src/overlay/, which the build stamps with the
+# version. The host selects the board-appropriate image; the generator emits the
+# canonical `splash*` symbols either way, so no consuming TU needs a per-board #ifdef.
 if(NOT DEFINED PICO9918_SPLASH_IMAGE)
   set(PICO9918_SPLASH_IMAGE res/splash.png)
 endif()
@@ -80,7 +80,7 @@ endif()
 # The library's version, and what `find_package(pico9918_core 1.3)` matches. Kept
 # in step with the firmware release it is generated from - the firmware's root
 # CMakeLists checks the two agree.
-project(pico9918_core VERSION 1.3.0 LANGUAGES C)
+project(pico9918_core VERSION 1.3.1 LANGUAGES C)
 
 # Set by a parent generating this library from the same release. Checked here because
 # project() sets pico9918_core_VERSION in this scope only: a parent reads an empty

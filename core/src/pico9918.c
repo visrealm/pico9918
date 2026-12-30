@@ -234,12 +234,6 @@ static inline uint16_t tmsPatternTableAddr(pico9918_t* tms9918)
   return (TMS_REGISTER(tms9918, TMS_REG_PATTERN_TABLE) & mask) << 11;
 }
 
-/** \brief sprite attribute table base address */
-static inline uint16_t tmsSpriteAttrTableAddr(pico9918_t* tms9918)
-{
-  return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;
-}
-
 /** \brief sprite pattern table base address */
 static inline uint16_t tmsSpritePatternTableAddr(pico9918_t* tms9918)
 {
@@ -296,8 +290,8 @@ static inline uint32_t counterValue(const pico9918_t* tms9918, uint32_t now)
 
 static PICO9918_NOINLINE void vdpRegisterReset(pico9918_t* tms9918)
 {
+  pico9918_gpu_command(PICO9918_INST PICO9918_GPU_CMD_STOP);
   tms9918->isUnlocked  = false;
-  tms9918->restart     = 0;
   tms9918->unlockCount = 0;
   tms9918->lockedMask  = 0x07;
   memset(&TMS_REGISTER(tms9918, TMS_REG_0), 0, TMS_REGISTERS);
@@ -404,6 +398,7 @@ PICO9918_DLLEXPORT void __time_critical_func(pico9918_reset)(PICO9918_INST_ONLY_
 
   vdpRegisterReset(tms9918);
   TMS_REGISTER(tms9918, TMS_REG_1) = 0x00; // turn display off
+  TMS_REGISTER(tms9918, TMS_REG_7) = 0x00;
   pico9918_cached_mode               = TMS_MODE_GRAPHICS_I;
 
   // set up default palettes (arm is little-endian, tms9900 is big-endian)
@@ -3498,16 +3493,17 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
     if ((regIndex == PICO9918_REG_GPU_PC_LSB) ||
         ((regIndex == PICO9918_REG_GPU_CONTROL) && ((value & PICO9918_R56_GPU_RUN) == 0)))
     {
-      tms9918->gpuAddress = ((TMS_REGISTER(tms9918, PICO9918_REG_GPU_PC_MSB) << 8) |
-                             TMS_REGISTER(tms9918, PICO9918_REG_GPU_PC_LSB)) &
-                            0xFFFE;
-      if (regIndex == PICO9918_REG_GPU_PC_LSB)
-      {
-        TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 0;
-        tms9918->gpuStatus          = 0; /* a new program, not a resumed one */
-        tms9918->restart            = 1;
-        pico9918_gpu_service(PICO9918_INST_ONLY);
-      }
+      const bool start = regIndex == PICO9918_REG_GPU_PC_LSB;
+
+      tms9918->gpuAddress = pico9918_gpu_entry(PICO9918_INST_ONLY);
+      pico9918_gpu_command(PICO9918_INST start ? PICO9918_GPU_CMD_LOAD : PICO9918_GPU_CMD_LOAD | PICO9918_GPU_CMD_STOP);
+      TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 0;
+#if PICO9918_GPU_BUDGETED
+      tms9918->gpuStatus = 0; /* a new program, not a resumed one */
+      TMS_STATUS(tms9918, PICO9918_SR_GPU) &= (uint8_t)~0x80; /* stopped between slices */
+#endif
+      tms9918->restart = start;
+      pico9918_gpu_service(PICO9918_INST_ONLY);
     }
     else if ((regIndex == PICO9918_REG_GPU_CONTROL) && (value & PICO9918_R56_GPU_RUN))
     {

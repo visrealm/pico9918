@@ -10,6 +10,38 @@ What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
+## v1.3.1 - 2026-12-30
+
+Host bus fixes for machines that v1.3.0 read or wrote unreliably.
+
+### Fixed
+
+* A VRAM read of `0xFF` straight after a `0x00` could return `0x80` or `0x00` on some machines. The
+  data bus is now driven four lines at a time. On a ColecoVision this showed as corruption in the
+  configurator logo, the PiCOLECO title and other Pletter-compressed graphics.
+* A read whose `/CSR` rings back high just after falling is no longer lost. v1.3.0 stopped driving
+  the bus for the rest of that strobe, so the host read an undriven byte and the read did not
+  count.
+* MODE is sampled where the original TMS9918A takes it, about 12 ns after `/CSW` falls, so a host
+  whose MODE lags `/CSW` by a few nanoseconds still reaches the control port.
+* A write needs `/CSW` high for about 95 ns to end, so a notch the original TMS9918A ignores is no
+  longer a second write.
+* Power-on and a host reset clear R7 again, so the backdrop starts black as on the original
+  TMS9918A rather than white as on the F18A. A register reset through R50 still leaves R7 at 0x1F.
+* A GPU stop (R56 = 0) or a new GPU start that lands while the running program is in a DMA is no
+  longer lost. The old program used to carry on.
+* A register write whose second byte has bit 6 set is no longer ignored, as on the original TMS9918A
+  and the F18A. Treasure of Tarmin on the TI-99/4A sets its registers this way, and its title screen
+  was garbled.
+* With four sprites on a line and no fifth, status register 0 names the sprite the scan stopped at,
+  as the original TMS9918A does.
+* The splash shows the patch version rather than v1.3.0.
+
+### Changed
+
+* The RP2040 fast boot is part of the firmware source, so a build no longer needs a patched Pi Pico
+  SDK to be ready in time for a console's power-on setup.
+
 ## v1.3.0 - 2026-12-05
 
 The largest F18A release since F18A support arrived. Every display mode now runs through one shared tile pipeline instead of carrying

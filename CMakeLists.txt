@@ -57,7 +57,7 @@ if(NOT DEFINED PICO9918_MINOR_VER)
     set(PICO9918_MINOR_VER 3)
 endif()
 if(NOT DEFINED PICO9918_PATCH_VER)
-    set(PICO9918_PATCH_VER 0)
+    set(PICO9918_PATCH_VER 1)
 endif()
 # The stage this branch is heading for, emptied for the final release. A tagged CI build passes
 # its own, so this is what an untagged build reports.
@@ -337,8 +337,16 @@ if(PICO9918_BUILD_COMBINED)
 elseif(CONFIGURATOR_ONLY)
     add_subdirectory(configtool)
 else()
+    if(PICO_BOARD STREQUAL "pico9918")
+        set(PICO_DEFAULT_BOOT_STAGE2_FILE ${CMAKE_CURRENT_LIST_DIR}/src/boot2_fast_rosc.S)
+    endif()
+
     # Initialise the Raspberry Pi Pico SDK
     pico_sdk_init()
+
+    if(PICO_BOARD STREQUAL "pico9918")
+        target_include_directories(bs2_default PRIVATE ${PICO_BOOT_STAGE2_DIR})
+    endif()
 
     # Library inputs the firmware owns, set before the library is added. The
     # diag overlay's GPU-frames row is one: the count is host-pushed, so the row

@@ -139,17 +139,17 @@ _Static_assert(TMS_WRITE_IRQ < 32 && TMS_READ_IRQ < 32,
  */
 #define PICO9918_HOST_STATUS_VISIBLE() \
   do { \
-    uint32_t readAhead = 0xff;              /* pin direction */ \
-    readAhead |= nextValue << 8; \
+    uint32_t readAhead = 0xfff00;           /* pin directions */ \
+    readAhead |= nextValue; \
     if (tms9918->isUnlocked) \
     { \
       int vr = TMS_REGISTER(tms9918, 0x0F) & 0x0F; \
-      readAhead |= (TMS_STATUS(tms9918, vr)) << 16; \
-      readAhead |= vr << 24; \
+      readAhead |= (TMS_STATUS(tms9918, vr)) << 20; \
+      readAhead |= (uint32_t)vr << 28; \
     } \
     else \
     { \
-      readAhead |= (TMS_STATUS(tms9918, 0)) << 16; \
+      readAhead |= (TMS_STATUS(tms9918, 0)) << 20; \
     } \
     pio_sm_put(TMS_PIO, tmsReadSm, readAhead); \
   } while (0)

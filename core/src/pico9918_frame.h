@@ -31,7 +31,8 @@ extern "C"
    * bring the /INT pin into agreement
    *
    * tempStatus: flags raised by the scanline just rendered (PICO9918_SR0_INT / _5S / _COL
-   *             plus, when 5S is newly set, the sprite number in the low 5 bits)
+   *             plus the sprite number in the low 5 bits: the fifth sprite's when 5S is
+   *             newly set, or at end of frame where a TMS9918A's scan would have stopped)
    *
    * Runs on every active scanline and at the end-of-frame trigger line. The body
    * runs inside PICO9918_HOST_ENTER/EXIT_CRITICAL because the host's bus-interface

@@ -16,20 +16,13 @@
 ;           possible read values already. Each tx FIFO word contains
 ;           the current values for status, read data and pin direction
 ;
-; fifo osr   0b|0000|rrrr|ssssssss|dddddddd|11111111|
-;              |    |reg | status |  data  | pindir |
+; fifo osr   0b|rrrr|ssssssss|111111111111|dddddddd|
+;              |reg | status |   pindirs  |  data  |
 ;
 ;
-; fifo isr  
-; if mode==1 0b|000|rrrr|ssssssss|dddddddd|11111111|m|
-;              |   |reg | status |  data  | pindir |o|
-;              |   |    |        |        |        |d|
-;              |   |    |        |        |        |e|
-;
-; if mode==0 0b|m|
-;              |o|
-;              |d|
-;              |e|
+; fifo isr
+; if mode==1   the osr word above, which the pindirs keep from ever being 0
+; if mode==0   0
 ;
 
 .program tmsRead
@@ -51,13 +44,17 @@ waitRelease:
 pullLoop:
   pull noblock      ; continuously empty the tx fifo
   mov x, osr        ; since we want the latest value
+  out pins, 8       ; data byte, latched but not yet driven
   jmp pin pullLoop
 
   ; TRAP: drive before the settle. U5 turns toward the host on the /CSR edge, so
   ; any later leaves it relaying an undriven input onto the host bus.
-  out pindirs, 8
-  out pins, 8   [6] ; data byte; with the line above, ~32 ns of CSR settling
-  jmp pin waitRelease ; CSR bounced back HIGH: release the bus and re-arm
+  ;
+  ; TRAP: never all eight at once. On some boards eight data lines rising together
+  ; lift /CSR enough to read HIGH below, and the read is dropped.
+  out pindirs, 4 [2]  ; 0x0f
+  out pindirs, 8 [8]  ; 0xff, then ~36 ns of CSR settling
+  jmp pin bounced     ; CSR bounced back HIGH: release the bus and wait for LOW
 
   in pins, 1        ; read MODE pin (debounce verified, CSR is stable LOW)
   mov y, isr        ; y contains MODE state
@@ -68,9 +65,15 @@ readStatus:
   out pins, 8       ; output the status byte
   mov isr, x        ; make this status value available
 endPart:
-  in y, 1           ; TRAP: the MODE acted on above, never a fresh sample
   push              ; push ^^^ back to cpu to process
 .wrap
+
+; TRAP: never via waitRelease. A ring on the /CSR fall is HIGH only briefly, and
+; waiting there for the strobe to end leaves the whole read undriven.
+bounced:
+  mov osr, null
+  out pindirs, 8
+  jmp pullLoop
 
 ; -----------------------------------------------------------------------------
 ; tmsWrite - monitor the CSW pin and pass on pin state via FIFO
@@ -79,10 +82,12 @@ endPart:
 ;            state at CSW going low in the high 16-bits
 ;            state at CSW going high in the low 16-bits
 ;
-;            LOAD-BEARING: MODE is sampled one cycle after the falling edge.
-;            th(WL-A) guarantees it for only 30 ns, so any delay before that
-;            sample lands outside the window and control writes reach the data
-;            port. The confirm delay belongs after it, never before.
+;            LOAD-BEARING: MODE is sampled three cycles (~12 ns) after the
+;            falling edge, where the original TMS9918A takes it (10-15 ns).
+;            Earlier refuses a MODE that lags /CSW by a few ns, which the
+;            original accepts; th(WL-A) guarantees MODE for only 30 ns, so later
+;            lets control writes reach the data port. The rest of the confirm
+;            delay belongs after the sample, never before.
 ;
 ; fifo isr   0b|x|m|w|r|xxxx|dddddddd|x|m|w|r|xxxx|dddddddd|
 ;              | |o|r|e|    |  CD0-7 | | | | |    |  CD0-7 |
@@ -94,15 +99,15 @@ endPart:
 .define public CSW_PIN 27
 
 waitStart:
-  wait 0 gpio CSW_PIN       ; wait for CSW to go active (low)
-  mov y, pins         [7]   ; grab the initial (mode) state, one cycle after the edge
+  wait 0 gpio CSW_PIN [2]   ; wait for CSW to go active (low)
+  mov y, pins         [5]   ; grab the initial (mode) state, three cycles after the edge
   jmp pin waitStart         ; CSW back HIGH already: a glitch, not a cycle
 pollWriteLoop:
   mov x, pins               ; continuously grab pin state
   jmp pin captureWrite      ; and wait for csw high
   jmp pollWriteLoop
 captureWrite:
-  nop                 [7]   ; ~32 ns debounce delay for CSW settling
+  nop                 [22]  ; ~95 ns: the original never ends a write on a shorter HIGH
   jmp pin confirmed         ; if CSW still HIGH, it's stable
   jmp pollWriteLoop         ; if CSW bounced back LOW, retry
 confirmed:

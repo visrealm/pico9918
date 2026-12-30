@@ -25,8 +25,12 @@
  * carries no per-board #ifdef. */
 #include "overlay/bmp_splash.h"
 
+PICO9918_STATIC_ASSERT(SPLASH_WIDTH % 4 == 0, "the splash is unpacked four pixels a byte");
+
 #if PICO9918_BUILD_RUNTIME_CHIP
 #include "overlay/bmp_splash_pro.h"
+
+PICO9918_STATIC_ASSERT(SPLASHPRO_WIDTH % 4 == 0, "the splash is unpacked four pixels a byte");
 
 /* Which artwork the personality wants. Set from pico9918_set_chip, where everything else
    derived from the personality is worked out once. File scope like the animation state

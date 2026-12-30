@@ -271,12 +271,17 @@ struct pico9918_s
 
   uint16_t gpuAddress;
 
+  /* the last host command to the GPU, PICO9918_GPU_CMD_*. Written by the host bus side alone */
+  volatile uint16_t gpuCommand;
+
+#if PICO9918_GPU_BUDGETED
   /* The GPU's status register, across a bounded step and nothing else. run9900 keeps
      it in a local, which is all a run to completion needs; a budget can expire between
      the compare that sets a flag and the jump that reads it, so a resume that started
      from zero would take the wrong branch. Only the portable core takes a budget, so
      only the portable core reads this. */
   uint16_t gpuStatus;
+#endif
 
   /* address or register write stage (0 or 1) */
   uint8_t regWriteStage;
@@ -405,6 +410,12 @@ struct pico9918_s
 _Static_assert(offsetof(struct pico9918_s, vram) == 0,
                "vram offset moved - PICO9918_MAP_* and the GPU MPU guard ranges both break");
 
+/** \brief sprite attribute table base address */
+static inline uint16_t tmsSpriteAttrTableAddr(pico9918_t* tms9918)
+{
+  return (TMS_REGISTER(tms9918, TMS_REG_SPRITE_ATTR_TABLE) & 0x7f) << 7;
+}
+
 static inline uint8_t pico9918_scan_sprite_limit(const pico9918_t* t)
 {
   if (PICO9918_HAS(t, PICO9918_FEAT_CONFIG))
@@ -520,10 +531,8 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
 
     if (data & 0x80) /* register */
     {
-      if ((data & 0x40) == 0) // 64 registers, so only bit 6 is reserved
-      {
-        pico9918_write_reg_value_impl(PICO9918_INST data, tms9918->regWriteStage0Value);
-      }
+      /* the TMS9918A and F18A both ignore bit 6 here, so 11rrrrrr writes a register too */
+      pico9918_write_reg_value_impl(PICO9918_INST data & 0xbf, tms9918->regWriteStage0Value);
     }
     else /* address */
     {

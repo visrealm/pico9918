@@ -18,6 +18,7 @@
 /* the private instance layout: this TU reaches TMS_REGISTER/TMS_STATUS and the
    struct directly, and the public GPU header does not supply them */
 #include "impl/pico9918_priv.h"
+#include "impl/pico9918_gpu_priv.h"
 #include "pico9918_config.h" /* PICO9918_CONF_* action keys */
 
 #include <string.h> /* memcpy */
@@ -393,21 +394,30 @@ static PICO9918_NOINLINE bool volatileHack(PICO9918_INST_ARG uint32_t budget)
 {
   bool running     = false;
   bool outOfBudget = false;
+  uint16_t command = tms9918->gpuCommand;
+  PICO9918_GPU_DMB();
+  if (!tms9918->restart) return false;
 #if PICO9918_GPU_BUDGETED
   /* TRAP: keying this off the arming register write instead leaks a workspace into the
      next program, because everything else that sets restart also means "start". */
   tms9918->gpuWp = pico9918_gpu_wp(PICO9918_INST_ONLY);
 #endif
   tms9918->restart = 0;
-  if ((tms9918->gpuAddress & 1) == 0) /* Odd addresses crash the RP2040 */
-  {
-    uint16_t lastAddress = tms9918->gpuAddress;
+  PICO9918_GPU_DMB();
 
-#ifdef PICO_BUILD
+  /* a stop that crossed with this start wins. Any other command is caught below */
+  if (tms9918->gpuCommand != command && (tms9918->gpuCommand & PICO9918_GPU_CMD_STOP)) return false;
+
+  uint16_t lastAddress = tms9918->gpuAddress;
+  if ((lastAddress & 1) == 0) /* Odd addresses crash the RP2040 */
+  {
   restart:
-#endif
     TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 1;
     TMS_STATUS(tms9918, PICO9918_SR_GPU) |= 0x80; /* Running */
+    PICO9918_GPU_DMB();
+
+    /* TRAP: a command stops a program by clearing R56, which the store above may just have undone */
+    if (tms9918->gpuCommand != command) goto commanded;
 
 #ifdef PICO_BUILD
 #if PICO_RP2040
@@ -448,6 +458,24 @@ static PICO9918_NOINLINE bool volatileHack(PICO9918_INST_ARG uint32_t budget)
       goto restart;
     }
 #endif
+
+    /* a command that came during the run, whose PC the store above may have replaced */
+    PICO9918_GPU_DMB();
+    if (tms9918->gpuCommand != command)
+    {
+    commanded:
+      running = false;
+      command = tms9918->gpuCommand;
+      if (command & PICO9918_GPU_CMD_LOAD) tms9918->gpuAddress = pico9918_gpu_entry(PICO9918_INST_ONLY);
+      if (!(command & PICO9918_GPU_CMD_STOP))
+      {
+        lastAddress = tms9918->gpuAddress;
+#if PICO9918_GPU_BUDGETED
+        tms9918->gpuWp = PICO9918_GPU_WORKSPACE;
+#endif
+        goto restart;
+      }
+    }
   }
   if (running) return true;
 
@@ -589,7 +617,11 @@ PICO9918_DLLEXPORT
 uint16_t pico9918_gpu_status(PICO9918_INST_ONLY_ARG)
 {
   /* stored in the cores' low-byte layout, published where STST puts it */
+#if PICO9918_GPU_BUDGETED
   return (uint16_t)(tms9918->gpuStatus << 8);
+#else
+  return 0;
+#endif
 }
 
 /*
