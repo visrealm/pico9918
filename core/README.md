@@ -360,7 +360,7 @@ tools/ci.sh pixels      both palette LUT layouts and the line geometry, both wid
 tools/ci.sh gpu         the library-paced GPU, and the write that arms a program
 tools/ci.sh gpucore     the GPU's TMS9900, instruction by instruction
 tools/ci.sh debug       the debugger map, span access, registers and GPU controls
-tools/ci.sh warnings    -Wall -Wextra -Werror
+tools/ci.sh warnings    -Wall -Wextra -Werror, and every extern's __aligned matches its definition
 tools/ci.sh comments    in a function body: one line, a table or a tag, blank line above
 tools/ci.sh multi       the instance threaded through every signature
 tools/ci.sh tms9918     the runtime TMS9918A personality against a locked F18A

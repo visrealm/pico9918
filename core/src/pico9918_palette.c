@@ -34,7 +34,7 @@ const pico9918_t* pico9918_palette_owner = 0;
 /* TRAP: here, not beside the instance in pico9918.c. There the compiler sees through them and
    every access goes back to costing its own literal. */
 #if PICO9918_SINGLE_INSTANCE && PICO9918_BASE_POINTERS
-extern pico9918_t tms9918Inst;
+extern pico9918_t __aligned(256) tms9918Inst;
 uint8_t* const pico9918_regs_base = PICO9918_REGISTERS(&tms9918Inst);
 uint8_t* const pico9918_bus_base  = (uint8_t*)&tms9918Inst + offsetof(pico9918_t, currentAddress);
 #endif

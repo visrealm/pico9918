@@ -178,6 +178,7 @@ v9938() {
 # Keep the debug API explicit here even though it is now the host default: this job owns
 # the warning gate for that translation unit if the default changes again.
 warnings() {
+  "$PY" "$LIBROOT/tools/align_check.py" "$LIBROOT"
   configure "$OUT" "$LIBROOT" -DPICO9918_WERROR=ON -DPICO9918_DEBUG_API=ON -DCMAKE_C_FLAGS=-O2
   build "$OUT"
   echo "no warnings"
