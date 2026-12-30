@@ -1025,7 +1025,8 @@ static inline uint32_t spriteEcm(PICO9918_INST_ONLY_ARG)
 /** \brief Output Sprites to a scanline. ecm0 pins the ECM level to zero, which folds the
  *         plane loop to one pass, the colour shift to nothing and the whole ECM emit arm away.
  */
-static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG const uint32_t spriteCount,
+static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG const uint32_t y,
+                                                          const uint32_t spriteCount,
                                                           const bool spriteMag, const bool wide,
                                                           const bool ecm0,
                                                           uint8_t pixels[TMS9918_PIXELS_X])
@@ -1187,6 +1188,10 @@ static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG cons
     /* if the result is different, we collided */
     if (validPixels != pattMask)
     {
+#if PICO9918_V9938_BASE
+      if (!wide && (ecm0 || spriteMag))
+        pico9918_v9938_collide(PICO9918_INST xPos, pattMask ^ validPixels, y, tempStatus);
+#endif
       tempStatus |= PICO9918_SR0_COLLISION;
     }
 
@@ -1376,23 +1381,23 @@ __time_critical_func(pico9918_output_sprites)(PICO9918_INST_ARG uint16_t y, uint
   /* the store width is inside the emit loop, so it rides a clone parameter rather than a test */
   if (TEXT80_WIDE_ROW)
   {
-    return spriteMag ? renderSprites(PICO9918_INST spriteCount, true, true, false, pixels)
-                     : renderSprites(PICO9918_INST spriteCount, false, true, false, pixels);
+    return spriteMag ? renderSprites(PICO9918_INST y, spriteCount, true, true, false, pixels)
+                     : renderSprites(PICO9918_INST y, spriteCount, false, true, false, pixels);
   }
 #endif
 
   if (spriteMag)
   {
-    return renderSprites(PICO9918_INST spriteCount, true, false, false, pixels);
+    return renderSprites(PICO9918_INST y, spriteCount, true, false, false, pixels);
   }
 
   /* every locked device and every ECM0 scene lands here, so it earns a clone of its own */
   if (spriteEcm(PICO9918_INST_ONLY) == 0)
   {
-    return renderSprites(PICO9918_INST spriteCount, false, false, true, pixels);
+    return renderSprites(PICO9918_INST y, spriteCount, false, false, true, pixels);
   }
 
-  return renderSprites(PICO9918_INST spriteCount, false, false, false, pixels);
+  return renderSprites(PICO9918_INST y, spriteCount, false, false, false, pixels);
 }
 
 /* What a tile row needs that the mode, rather than the layer, decides. The name and colour

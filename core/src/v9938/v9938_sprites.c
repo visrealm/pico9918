@@ -55,6 +55,20 @@ static inline bool sprCollides(uint8_t attr, bool tp)
   return !(attr & (V9938_SPR_CC | V9938_SPR_IC)) && (tp || (attr & 0x0F));
 }
 
+/** \brief sprite mode 1's S#3-S#6: \p hits are the dots from \p x that cover an earlier sprite */
+void __time_critical_func(pico9918_v9938_collide)(PICO9918_INST_ARG uint32_t x, uint32_t hits, uint32_t y,
+                                                  uint32_t status)
+{
+  if (!PICO9918_V9938_ACTIVE(tms9918) || (TMS_STATUS(tms9918, PICO9918_SR_STATUS) & PICO9918_SR0_COLLISION))
+    return;
+
+  for (x += 12; !(hits & 0x80000000u); hits <<= 1) ++x;
+  if ((status & PICO9918_SR0_COLLISION) && x >= tms9918->v9938.collisionX) return;
+
+  tms9918->v9938.collisionX = (uint16_t)x;
+  tms9918->v9938.collisionY = (uint16_t)(y + 7);
+}
+
 /** \brief draw line \p y's sprites over \p pixels; returns S#0's 5S, C and sprite number */
 uint8_t __time_critical_func(pico9918_v9938_sprites)(PICO9918_INST_ARG uint32_t y, uint8_t* pixels)
 {

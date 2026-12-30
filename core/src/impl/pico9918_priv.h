@@ -670,6 +670,7 @@ uint32_t pico9918_v9938_border(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_frame(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_text2_blink(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 uint8_t pico9918_v9938_sprites(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
+void pico9918_v9938_collide(PICO9918_INST_ARG uint32_t x, uint32_t hits, uint32_t y, uint32_t status);
 
 void pico9918_v9938_cmd_write(PICO9918_INST_ARG uint8_t reg, uint8_t value);
 void pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY_ARG);

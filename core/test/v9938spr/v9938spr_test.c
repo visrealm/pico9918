@@ -506,6 +506,80 @@ static void spriteMode1(void)
   span("drawn", line(30), 30, 60, 61, 6);
 }
 
+static void collisionMode1(void)
+{
+  setup("G1 collision", G1, 0);
+  patt1(1, 0, 0xFF);
+  spr1(0, 99, 50, 1, 1);
+  spr1(1, 99, 53, 1, 2);
+  spr1(2, 208, 0, 0, 0);
+  line(100);
+  check("flag", PICO9918_SR0_COLLISION, lineStatus & PICO9918_SR0_COLLISION);
+  pico9918_frame_update_interrupts(PICO9918_INST lineStatus);
+
+  spr1(0, 109, 150, 1, 1);
+  spr1(1, 109, 151, 1, 2);
+  line(110);
+  check("S#3 latched", 53 + 12, status(3));
+  check("S#4", 0xFE, status(4));
+  check("S#5 latched", 100 + 7, status(5));
+  check("S#6", 0xFC, status(6));
+  check("S#3 after S#5", 0, status(3));
+  check("S#0", PICO9918_SR0_COLLISION, status(0) & PICO9918_SR0_COLLISION);
+  line(110);
+  check("S#3 second", 151 + 12, status(3));
+  check("S#5 second", 110 + 7, status(5));
+
+  setup("G2 collision leftmost", G2, 0);
+  patt1(1, 0, 0xFF);
+  patt1(2, 0, 0x81);
+  spr1(0, 99, 200, 1, 1);
+  spr1(1, 99, 203, 1, 2);
+  spr1(2, 99, 60, 1, 3);
+  spr1(3, 99, 60, 2, 0);
+  spr1(4, 208, 0, 0, 0);
+  line(100);
+  check("leftmost pair, colour 0", 60 + 12, status(3));
+
+  spr1(3, 99, 53, 2, 4);
+  status(5);
+  line(100);
+  check("S#3 first dot", 60 + 12, status(3));
+
+  setup("G1 collision EC", G1, 0);
+  patt1(1, 0, 0xFF);
+  spr1(0, 99, 0, 1, 1);
+  spr1(1, 99, 30, 1, EC | 2);
+  spr1(2, 208, 0, 0, 0);
+  line(100);
+  check("clipped left", 0 + 12, status(3));
+  spr1(0, 99, 250, 1, 1);
+  spr1(1, 99, 255, 1, 2);
+  line(100);
+  check("S#3 low", (255 + 12) & 0xFF, status(3));
+  check("S#4 high", 0xFF, status(4));
+
+  setup("G1 collision mag", G1, TMS_R1_SPRITE_16 | TMS_R1_SPRITE_MAG2);
+  patt1(4, 0, 0x80);
+  patt1(6, 0, 0x01);
+  spr1(0, 99, 40, 4, 1);
+  spr1(1, 99, 70, 4, 2);
+  spr1(2, 208, 0, 0, 0);
+  line(100);
+  check("S#3", 70 + 12, status(3));
+  check("S#5", 100 + 7, status(5));
+
+  setup("G1 R#23 collision", G1, 0);
+  patt1(1, 0, 0xFF);
+  spr1(0, 99, 50, 1, 1);
+  spr1(1, 99, 53, 1, 2);
+  spr1(2, 208, 0, 0, 0);
+  reg(23, 60);
+  line(40);
+  check("S#5 is the screen line", 40 + 7, status(5));
+  reg(23, 0);
+}
+
 static void f18aSession(uint8_t r10, uint8_t r11)
 {
   reg(PICO9918_REG_UNLOCK, PICO9918_R57_UNLOCK);
@@ -707,6 +781,7 @@ int main(void)
   hiRes();
   graphics3();
   spriteMode1();
+  collisionMode1();
   frameEndNumber();
   frameFlags();
   verticalAdjust();
