@@ -22,6 +22,14 @@ Converts PICO9918 firmware .UF2 files to banked CVBasic source files. Used by th
 python uf2cvb.py -b 8 -o firmware firmware.uf2
 ```
 
+### netbanks.py
+Packs files into the banks which `net-banks.bas` reads through the NABU's network adapter: the `.dat` file, and a CVBasic source with its size, ID and names.
+
+**Usage:**
+```bash
+python netbanks.py --help
+```
+
 ### bin2cvb.py
 Converts binary files to CVBasic source files of binary data. General-purpose tool for including binary resources in CVBasic programs.
 
