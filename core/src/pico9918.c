@@ -2674,7 +2674,7 @@ static bool underLayer = false;
    merges into. Where there is nothing to arbitrate it is tile layer 1's own buffer, and the merged
    line is then neither written nor read back - so the caller must ask rather than assume, which
    `pico9918_line_source` is for. */
-const uint8_t* pico9918_cached_line_source = 0;
+const uint8_t* pico9918_cached_line_source = scanlineBuffer;
 /**
  * \brief generate an F18A bitmap layer scanline
  *

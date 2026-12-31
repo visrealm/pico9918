@@ -10,6 +10,18 @@ What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
+## v1.3.2
+
+Not released yet; beta 1 is in preparation.
+
+### Fixed
+
+* A palette change made by a GPU program that the horizontal trigger wakes now colours the line it
+  was woken on, as on the F18A, instead of the line after. The Blackwood Mansion showed the first
+  line of every eight in the previous band's colours.
+* The horizontal interrupt (R19) fires as its line starts rather than once the line has been drawn,
+  and also fires on lines below the picture.
+
 ## v1.3.1 - 2026-12-30
 
 Fixes corrupted graphics on some machines, and brings host bus timing closer to the original

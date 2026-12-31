@@ -327,6 +327,113 @@ pico9918_frame_geometry_t pico9918_frame_end(PICO9918_INST_ARG float tempC, floa
   return pico9918_frame_geometry(PICO9918_INST display);
 }
 
+/* A board draws each line's indices a slot early and holds them. The F18A fetches a line
+   ahead and reads the palette as each pixel leaves, so a program the horizontal trigger wakes
+   colours the line it is woken on: held, that line is converted a slot later, with the GPU
+   having had the slot between. Off a board the GPU has its slice between the two instead. */
+#ifdef PICO_BUILD
+#define FRAME_HOLD_LINE 1
+static PICO9918_SECTION_SCRATCH_X(buffer) uint8_t __aligned(4) heldLine[SCANLINE_BYTES_MAX];
+static bool heldPacked = false;
+#if PICO9918_TEXT80_8BPP
+static uint32_t heldBytes = TMS9918_PIXELS_X;
+#else
+#define heldBytes TMS9918_PIXELS_X
+#endif
+#else
+#define FRAME_HOLD_LINE 0
+#endif
+
+/** \brief is the line two pixels to a byte? */
+PICO9918_INLINE bool framePackedLine(PICO9918_INST_ONLY_ARG)
+{
+  return pico9918_display_mode_impl(PICO9918_INST_ONLY) == TMS_MODE_TEXT80 &&
+         pico9918_line_bytes_impl(PICO9918_INST_ONLY) == TMS9918_PIXELS_X;
+}
+
+/** \brief draw display line \p y as palette indices, if it is in the picture. Returns the microseconds it took */
+PICO9918_INLINE uint32_t frameDrawLine(PICO9918_INST_ARG uint32_t y, uint8_t field,
+                                       const pico9918_scanline_params_t* params)
+{
+  const uint32_t line = y - pico9918_v_border_impl(PICO9918_INST_ONLY);
+
+  if (y < pico9918_v_border_impl(PICO9918_INST_ONLY)) return 0;
+
+  const bool inPicture = line < pico9918_v_pixels_impl(PICO9918_INST_ONLY);
+
+  tms9918->vram.map.blanking                   = !inPicture;
+  tms9918->vram.map.scanline                   = (uint8_t)line;
+  TMS_STATUS(tms9918, PICO9918_SR_RASTER_LINE) = (uint8_t)line;
+
+  /* as the line starts, on every line of the frame, rather than once it is drawn */
+  if ((uint8_t)line && TMS_REGISTER(tms9918, PICO9918_REG_HORZ_INT_LINE) == (uint8_t)line)
+  {
+    TMS_STATUS(tms9918, PICO9918_SR_IDENT) |= PICO9918_SR1_HF;
+
+    /* TRAP: the sprite number goes back in as it was, and nothing else. Zero would wipe it, and
+       the whole byte could put back a frame interrupt the host has just read away */
+    pico9918_frame_update_interrupts(PICO9918_INST pico9918_frame_status_impl(PICO9918_INST_ONLY) &
+                                     PICO9918_SR0_SPRITE_NUM);
+  }
+
+  if (!inPicture) return 0;
+
+  uint16_t tmsY =
+    pico9918_frame_map_line_impl(PICO9918_INST (uint16_t)line, field, params->interlaced, params->interlacedFieldOrder);
+
+  /* the previous line's capture reads the buffer this render is about to overwrite */
+  PICO9918_LINE_CAPTURE_WAIT();
+#if FRAME_HOLD_LINE
+  PICO9918_COPY_WAIT(PICO9918_COPY);
+#endif
+
+  uint32_t renderTime = PICO9918_HOST_TIME_US();
+  uint8_t tempStatus  = pico9918_scan_line(PICO9918_INST tmsY);
+  renderTime          = PICO9918_HOST_TIME_US() - renderTime;
+
+  PICO9918_LINE_CAPTURE((uint16_t)line, pico9918_v_pixels_impl(PICO9918_INST_ONLY),
+                        pico9918_line_bytes_impl(PICO9918_INST_ONLY), pico9918_line_source_impl(PICO9918_INST_ONLY));
+
+  /* TRAP: only when set. The host can take HF during the render, and an unconditional
+     store could put back the flag it had just cleared */
+  if (TMS_STATUS(tms9918, PICO9918_SR_IDENT) & PICO9918_SR1_BLANK)
+    TMS_STATUS(tms9918, PICO9918_SR_IDENT) &= (uint8_t)~PICO9918_SR1_BLANK;
+
+  pico9918_frame_update_interrupts(PICO9918_INST tempStatus);
+
+  return renderTime;
+}
+
+/** \brief the raster is off the line, which is what wakes the GPU */
+PICO9918_INLINE void frameLineDone(PICO9918_INST_ONLY_ARG)
+{
+  tms9918->vram.map.blanking = 1;
+
+  if (TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED2) & PICO9918_R50_GPU_HSYNC)
+  {
+    pico9918_gpu_trigger(PICO9918_INST_ONLY);
+  }
+
+  /* Border lines too: a program paging in the vertical blank waits on exactly these. */
+  pico9918_gpu_service(PICO9918_INST_ONLY);
+}
+
+#if FRAME_HOLD_LINE
+/** \brief put the line just drawn aside, before the next one is drawn over it */
+PICO9918_INLINE void frameHoldLine(PICO9918_INST_ONLY_ARG)
+{
+#if PICO9918_TEXT80_8BPP
+  heldBytes = pico9918_line_bytes_impl(PICO9918_INST_ONLY);
+#endif
+  heldPacked = framePackedLine(PICO9918_INST_ONLY);
+
+  PICO9918_COPY_SET_WIDTH(PICO9918_COPY, true);
+  PICO9918_COPY_SET_SRC(PICO9918_COPY, pico9918_line_source_impl(PICO9918_INST_ONLY));
+  PICO9918_COPY_SET_DST(PICO9918_COPY, heldLine);
+  PICO9918_COPY_TRIGGER(PICO9918_COPY, heldBytes / 4);
+}
+#endif
+
 /**
  * \brief see the header. The per-scanline path - the function every gate in this project
  * exists to protect.
@@ -341,7 +448,7 @@ pico9918_frame_geometry_t pico9918_frame_end(PICO9918_INST_ARG float tempC, floa
  * small" is not the same test: in row-30 progressive mode vBorder is 0, so the rows the
  * banner occupies are active ones and a host that guessed would paint over the display.
  *
- * FIVE THINGS HERE MUST NOT BE TIDIED:
+ * FOUR THINGS HERE MUST NOT BE TIDIED:
  *
  *  - the `bg` store BEFORE the border WAIT. The previous line's right-border fill may
  *    still be reading the source word when this line overwrites it. Benign - the
@@ -353,11 +460,7 @@ pico9918_frame_geometry_t pico9918_frame_end(PICO9918_INST_ARG float tempC, floa
  *    path and renders none. Pinned deliberately by the golden frame surface at
  *    geom-scart-ntsc-row30. Do not fix it here;
  *  - the frame count re-READ at each use rather than cached, for the reason
- *    pico9918_frame_end above states: the reset GPIO IRQ is not masked and zeroes it;
- *  - the `y -= vBorder` in BOTH arms. It looks like it belongs after the branch, but
- *    the border arm's own body reads the unadjusted y (the bottom-border scanline
- *    register, the palette-regenerate trigger and the splash all do), so hoisting it
- *    would change all three.
+ *    pico9918_frame_end above states: the reset GPIO IRQ is not masked and zeroes it.
  */
 bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
                                                  const pico9918_scanline_params_t* params, PICO9918_PIXEL_T* pixels)
@@ -370,37 +473,45 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
 
   uint32_t* dPixels = (uint32_t*)pixels;
 
-  /* 512 bytes for 80 columns on a board with the 8bpp tier, 256 everywhere else */
-  const uint32_t lineBytes = pico9918_line_bytes_impl(PICO9918_INST_ONLY);
-  const bool packedNibbles =
-    pico9918_display_mode_impl(PICO9918_INST_ONLY) == TMS_MODE_TEXT80 && lineBytes == TMS9918_PIXELS_X;
-
-  /* LOAD-BEARING: PRAM, not the LUT, which no top border has rebuilt yet. */
-  pico9918_border_bg = PICO9918_PIXEL_PAIR(PICO9918_PIXEL_FROM_RGB12(tms9918->vram.map.pram
-    [(TMS_REGISTER(tms9918, TMS_REG_FG_BG_COLOR) & 0x0f) |
-     (packedNibbles ? 0 : (TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_SELECT) & PICO9918_R24_TILE1_PS) << 4)]));
+  uint32_t lineStart = PICO9918_HOST_TIME_US();
 
   if (y == 0)
   {
     pico9918_set_frame_done_int_impl(PICO9918_INST false);
   }
 
+#if FRAME_HOLD_LINE
+  /* TRAP: this line is converted before frameLineDone, not after. A program that keeps two
+     palettes and flips VR24 overwrites this line's as soon as it sees the blanking flag */
+  const uint32_t renderTime = frameDrawLine(PICO9918_INST (y + 1u) & 0x0fff, field, params);
+  const uint8_t* lineSource = heldLine;
+  const uint32_t lineBytes  = heldBytes;
+  const bool packedNibbles  = heldPacked;
+#else
+  const uint32_t renderTime = frameDrawLine(PICO9918_INST y, field, params);
+  frameLineDone(PICO9918_INST_ONLY);
+  const uint8_t* lineSource = pico9918_line_source_impl(PICO9918_INST_ONLY);
+  const uint32_t lineBytes  = pico9918_line_bytes_impl(PICO9918_INST_ONLY);
+  const bool packedNibbles  = framePackedLine(PICO9918_INST_ONLY);
+#endif
+
+  /* LOAD-BEARING: PRAM, not the LUT, which no top border has rebuilt yet. */
+  pico9918_border_bg = PICO9918_PIXEL_PAIR(PICO9918_PIXEL_FROM_RGB12(tms9918->vram.map.pram
+    [(TMS_REGISTER(tms9918, TMS_REG_FG_BG_COLOR) & 0x0f) |
+     (packedNibbles ? 0 : (TMS_REGISTER(tms9918, PICO9918_REG_PALETTE_SELECT) & PICO9918_R24_TILE1_PS) << 4)]));
+
   PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
+
+  const bool border = y < pico9918_v_border_impl(PICO9918_INST_ONLY) ||
+                      y >= (pico9918_v_border_impl(PICO9918_INST_ONLY) + pico9918_v_pixels_impl(PICO9918_INST_ONLY));
 
   /*** top and bottom borders ***/
   // TRAP: none of this runs in ROW30 mode. A ruled won't-fix, not an oversight - see
   // the note above this function, which lists it among what must not be tidied.
-  if (y < pico9918_v_border_impl(PICO9918_INST_ONLY) ||
-      y >= (pico9918_v_border_impl(PICO9918_INST_ONLY) + pico9918_v_pixels_impl(PICO9918_INST_ONLY)))
+  if (border)
   {
     PICO9918_FILL32_SET_COUNT(PICO9918_FILL_BORDER, params->hVirtualPixels / 2);
     PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels);
-    tms9918->vram.map.blanking = 1; // V
-    if ((y >= pico9918_v_border_impl(PICO9918_INST_ONLY) + pico9918_v_pixels_impl(PICO9918_INST_ONLY)))
-    {
-      tms9918->vram.map.scanline = y - pico9918_v_border_impl(PICO9918_INST_ONLY);
-      TMS_STATUS(tms9918, PICO9918_SR_RASTER_LINE) = tms9918->vram.map.scanline;
-    }
 
     if (PICO9918_HAS(tms9918, PICO9918_FEAT_OVERLAY) &&
         (!pico9918_valid_writes_impl(PICO9918_INST_ONLY) ||
@@ -421,97 +532,52 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
         tms9918->config[PICO9918_CONF_DIAG_ADDRESS]     = true;
       }
     }
-
-    if ((y == pico9918_v_border_impl(PICO9918_INST_ONLY) - 1) && pico9918_palette_dirty(PICO9918_INST_ONLY))
-    {
-      pico9918_palette_regenerate(PICO9918_INST_ONLY);
-    }
-
-    if (TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED2) & PICO9918_R50_GPU_HSYNC)
-    {
-      pico9918_gpu_trigger(PICO9918_INST_ONLY);
-    }
-
-    /* Border lines too: a program paging in the vertical blank waits on exactly these. */
-    pico9918_gpu_service(PICO9918_INST_ONLY);
-
-    return true;
   }
-
-  uint32_t lineStart = PICO9918_HOST_TIME_US();
-
-  y -= pico9918_v_border_impl(PICO9918_INST_ONLY);
-  tms9918->vram.map.blanking = 0;
-  tms9918->vram.map.scanline = y;
-  TMS_STATUS(tms9918, PICO9918_SR_RASTER_LINE) = y;
-
-  /*** left border ***/
-  PICO9918_FILL32_SET_COUNT(PICO9918_FILL_BORDER, halfHBorder);
-  PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels);
-
-  /*** main display region ***/
-  if (pico9918_palette_dirty(PICO9918_INST_ONLY)) pico9918_palette_regenerate(PICO9918_INST_ONLY);
-
-  uint16_t tmsY =
-    pico9918_frame_map_line_impl(PICO9918_INST y, field, params->interlaced, params->interlacedFieldOrder);
-
-  /* the previous line's capture reads the buffer this render is about to overwrite */
-  PICO9918_LINE_CAPTURE_WAIT();
-
-  uint32_t renderTime = PICO9918_HOST_TIME_US();
-  uint8_t tempStatus  = pico9918_scan_line(PICO9918_INST tmsY);
-  renderTime          = PICO9918_HOST_TIME_US() - renderTime;
-
-  const uint8_t* lineSource = pico9918_line_source_impl(PICO9918_INST_ONLY);
-  PICO9918_LINE_CAPTURE(y, pico9918_v_pixels_impl(PICO9918_INST_ONLY), lineBytes, lineSource);
-
-  /*** F18A status register updates ***/
-  TMS_STATUS(tms9918, PICO9918_SR_IDENT) &= (uint8_t)~PICO9918_SR1_BLANK;
-
-  if (tms9918->vram.map.scanline &&
-      (TMS_REGISTER(tms9918, PICO9918_REG_HORZ_INT_LINE) == tms9918->vram.map.scanline))
-  {
-    TMS_STATUS(tms9918, PICO9918_SR_IDENT) |= PICO9918_SR1_HF;
-  }
-
-  if (TMS_REGISTER(tms9918, PICO9918_REG_ENHANCED2) & PICO9918_R50_GPU_HSYNC)
-  {
-    pico9918_gpu_trigger(PICO9918_INST_ONLY);
-  }
-
-  pico9918_frame_update_interrupts(PICO9918_INST tempStatus);
-
-  PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
-
-  tms9918->vram.map.blanking = 1; // H
-
-  // convert all pixel data from color index to the host pixel format
-#if PICO9918_TEXT80_8BPP
-  if (lineBytes != TMS9918_PIXELS_X)
-    PICO9918_EXPAND_INDEXED_WIDE(dPixels + halfHBorder, lineSource, lineBytes, pico9918_palette_lut);
   else
-#endif
-    PICO9918_EXPAND_INDEXED(dPixels + halfHBorder, lineSource, TMS9918_PIXELS_X, pico9918_palette_lut);
-
-  // right border
-  PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels + halfHBorder + TMS9918_PIXELS_X);
-
-  if (tms9918->config[PICO9918_CONF_DIAG] && PICO9918_HAS(tms9918, PICO9918_FEAT_OVERLAY))
   {
+    /*** left border ***/
+    PICO9918_FILL32_SET_COUNT(PICO9918_FILL_BORDER, halfHBorder);
+    PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels);
+
+    /*** main display region ***/
+    if (pico9918_palette_dirty(PICO9918_INST_ONLY)) pico9918_palette_regenerate(PICO9918_INST packedNibbles);
+
+    // convert all pixel data from color index to the host pixel format
+#if PICO9918_TEXT80_8BPP
+    if (lineBytes != TMS9918_PIXELS_X)
+      PICO9918_EXPAND_INDEXED_WIDE(dPixels + halfHBorder, lineSource, lineBytes, pico9918_palette_lut);
+    else
+#endif
+      PICO9918_EXPAND_INDEXED(dPixels + halfHBorder, lineSource, lineBytes, pico9918_palette_lut);
+
+    // right border
     PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
-    pico9918_diag_render(PICO9918_INST y + pico9918_v_border_impl(PICO9918_INST_ONLY),
-                         params->vVirtualPixels, pixels);
+    PICO9918_FILL32_TRIGGER(PICO9918_FILL_BORDER, dPixels + halfHBorder + TMS9918_PIXELS_X);
+
+    if (tms9918->config[PICO9918_CONF_DIAG] && PICO9918_HAS(tms9918, PICO9918_FEAT_OVERLAY))
+    {
+      PICO9918_FILL32_WAIT(PICO9918_FILL_BORDER);
+      pico9918_diag_render(PICO9918_INST y, params->vVirtualPixels, pixels);
+    }
   }
 
-  PICO9918_LINE_NOTE_TIME(y, PICO9918_HOST_TIME_US() - lineStart);
+#if FRAME_HOLD_LINE
+  /* the line after a mode change needs the other layout, and the rebuild above took the flag that says so */
+  if (packedNibbles != framePackedLine(PICO9918_INST_ONLY)) tms9918->palDirty = 1;
 
-  if (tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE])
-    pico9918_diag_update_render_time(renderTime, PICO9918_HOST_TIME_US() - lineStart);
+  frameHoldLine(PICO9918_INST_ONLY);
+  frameLineDone(PICO9918_INST_ONLY);
+#endif
 
-  /* A long program's slice for this line; the arming write already ran the short ones. */
-  pico9918_gpu_service(PICO9918_INST_ONLY);
+  if (!border)
+  {
+    PICO9918_LINE_NOTE_TIME(y - pico9918_v_border_impl(PICO9918_INST_ONLY), PICO9918_HOST_TIME_US() - lineStart);
 
-  return false;
+    if (tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE] && renderTime)
+      pico9918_diag_update_render_time(renderTime, PICO9918_HOST_TIME_US() - lineStart);
+  }
+
+  return border;
 }
 
 /* One stop over a whole line, borders included. Parity by output line, not repeat index -
