@@ -171,6 +171,8 @@ rom_start:
 	nop
 	nop
 	jp START
+	; The Internet Adapter describes a local file by its first 80 characters of long words (visrealm)
+	db "Configure display output, palettes, sprites, scanlines, clock speed, update firmware image"
         times $100-($&255) db $ff
 nabu_int:
 	dw null_vector

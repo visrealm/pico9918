@@ -38,6 +38,8 @@
 
 #if NO_UPGRADE
     CONST HAS_FIRMWARE = 0
+#elif NABU
+    CONST HAS_FIRMWARE = 1
 #else
     CONST HAS_FIRMWARE = BANK_SIZE
 #endif
@@ -77,7 +79,16 @@ GOTO main
 ' Only bank 0 may issue BANK SELECT, so any cross-bank call must go through
 ' a bank-0 trampoline (see banksel.bas), which also carries the BANK ROM size
 ' uf2cvb.py picked to fit this firmware.
+#if NABU
+DIM bankData(16384)
+INCLUDE "firmware_16k.net.bas"
+INCLUDE "net-file.bas"
+INCLUDE "net-banks.bas"
+DEF FN BANK_LOADED = g_currentBank
+#else
 INCLUDE "banksel.bas"
+DEF FN BANK_LOADED = bank2Start(0)
+#endif
 INCLUDE "core.bas"
 
 #if NO_UPGRADE

@@ -42,22 +42,36 @@ function(convert_uf2_to_cvbasic BANK_SIZE OUTPUT_PREFIX)
     if(ARGC GREATER 2)
         set(BANKSEL_MAX_BANK_ARGS --banksel-max-bank ${ARGV2})
     endif()
+    set(NET_BANKS_ARGS)
+    set(NET_BANKS_OUTPUT)
+    if(BANK_SIZE EQUAL 16)
+        set(NET_BANKS_ARGS --net-banks "${CMAKE_BINARY_DIR}/dist/${NABU_FIRMWARE_FILE}"
+                           --net-name "${NABU_FIRMWARE_FILE}" --net-name "${NABU_FIRMWARE_URL}")
+        set(NET_BANKS_OUTPUT "${OUTPUT_DIR}/${OUTPUT_PREFIX}.net.bas" "${CMAKE_BINARY_DIR}/dist/${NABU_FIRMWARE_FILE}")
+    endif()
     add_custom_command(
         OUTPUT "${OUTPUT_DIR}/${OUTPUT_PREFIX}.h.bas"
                "${OUTPUT_DIR}/${OUTPUT_PREFIX}.bas"
                "${OUTPUT_DIR}/banksel_${OUTPUT_PREFIX}.bas"
+               ${NET_BANKS_OUTPUT}
         COMMAND ${PYTHON} "${CMAKE_SOURCE_DIR}/configtool/tools/uf2cvb.py"
                 -b ${BANK_SIZE}
                 -o "${OUTPUT_DIR}/${OUTPUT_PREFIX}"
                 --banksel "${OUTPUT_DIR}/banksel_${OUTPUT_PREFIX}.bas"
                 ${BANKSEL_MAX_BANK_ARGS}
+                ${NET_BANKS_ARGS}
                 "--prerelease=${PICO9918_PRERELEASE}"
                 "${FIRMWARE_PATH}"
-        DEPENDS "${CMAKE_SOURCE_DIR}/configtool/tools/uf2cvb.py" "${FIRMWARE_PATH}"
+        DEPENDS "${CMAKE_SOURCE_DIR}/configtool/tools/uf2cvb.py" "${CMAKE_SOURCE_DIR}/configtool/tools/netbanks.py" "${FIRMWARE_PATH}"
         COMMENT "Converting UF2 (${FIRMWARE_PATH}) to CVBasic data (${BANK_SIZE}KB banks)"
         VERBATIM
     )
 endfunction()
+
+# The NABU gets its firmware from this file, by its name in the network adapter's store
+# folder or, failing that, from the release it belongs to
+set(NABU_FIRMWARE_FILE "pico9918conf-${VERSION_WITH_OUTPUT}_nabu.dat")
+set(NABU_FIRMWARE_URL "https://github.com/visrealm/pico9918/releases/download/v${PICO9918_VERSION_FULL}/${NABU_FIRMWARE_FILE}")
 
 # Generate firmware data files
 convert_uf2_to_cvbasic(8 "firmware_8k")
@@ -124,6 +138,7 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware_8k.bas" "${SOURCE_DIR}/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.h.bas" "${SOURCE_DIR}/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.bas" "${SOURCE_DIR}/"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.net.bas" "${SOURCE_DIR}/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware.h.bas" "${SOURCE_DIR}/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/intermediate/firmware.bas" "${SOURCE_DIR}/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BANKSEL_SRC}" "${SOURCE_DIR}/banksel.bas"
@@ -131,6 +146,7 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
         DEPENDS ${CVBASIC_SOURCE_FILES} ${CVBASIC_TOOLS}
                 "${CMAKE_BINARY_DIR}/intermediate/firmware_8k.h.bas" "${CMAKE_BINARY_DIR}/intermediate/firmware_8k.bas"
                 "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.h.bas" "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.bas"
+                "${CMAKE_BINARY_DIR}/intermediate/firmware_16k.net.bas"
                 "${CMAKE_BINARY_DIR}/intermediate/firmware.h.bas" "${CMAKE_BINARY_DIR}/intermediate/firmware.bas"
                 "${BANKSEL_SRC}" "${CONFIG_IDS_BAS}"
         COMMENT "Copying CVBasic source files and firmware data"

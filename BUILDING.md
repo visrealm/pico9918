@@ -320,7 +320,7 @@ cmake .. -DBUILD_TOOLS_FROM_SOURCE=OFF
 | ColecoVision | 16KB | `.rom` | GASM80 | Standard ROM |
 | MSX ASCII16 | 16KB | `.rom` | GASM80 | ASCII16 mapper |
 | MSX Konami | 16KB | `.rom` | GASM80 | Konami mapper |
-| NABU | None | `.nabu` | GASM80 | NABU computer |
+| NABU | Network file | `.nabu` and `.dat` | GASM80 | NABU computer |
 | SG-1000/SC-3000 | None | `.sg` | GASM80 | No banking, so no firmware upgrade |
 | CreatiVision | None | `.bin` | GASM80 | Overruns its 16KB ROM; not built by `configurator_all` |
 

@@ -110,6 +110,25 @@ verifyCartridgeFirmware: PROCEDURE
     STATUS = 1
 
     VDP_DISABLE_INT
+#endif
+#if NABU
+    PRINT AT XY(2, g_menuTopRow + 11), "Looking for new firmware..."
+    GOSUB bankFileOpen
+    IF bankFileStatus <> BANK_FILE_OPEN THEN
+        IF bankFileStatus = BANK_FILE_SILENT THEN
+            PRINT AT XY(2, g_menuTopRow + 5), "No answer from the network"
+            PRINT AT XY(2, g_menuTopRow + 6), "adapter"
+        ELSE
+            PRINT AT XY(2, g_menuTopRow + 5), "The firmware file for this"
+            PRINT AT XY(2, g_menuTopRow + 6), "version was not found"
+        END IF
+        PRINT AT XY(1, g_menuTopRow + 11), "   No new firmware to install  "
+        STATUS = 0
+        VDP_ENABLE_INT
+        RETURN
+    END IF
+#endif
+#if HAS_FIRMWARE
 
     PRINT AT XY(2, g_menuTopRow + 11), "Verifying new firmware data..."
 
@@ -119,23 +138,23 @@ verifyCartridgeFirmware: PROCEDURE
         #FWOFFSET = 0
         PRINT AT XY(8, g_menuTopRow + 5), "Checking Bank: ", B
 
-        IF bank2Start(0) <> B THEN
+        IF BANK_LOADED <> B THEN
             STATUS = 0
-            PRINT AT XY(2, g_menuTopRow + 5), "Bank marker mismatch: ", bank2Start(0), " <> ", B
+            PRINT AT XY(2, g_menuTopRow + 5), "Bank marker mismatch: ", BANK_LOADED, " <> ", B
         ELSE
             FOR BL = 1 TO FIRMWARE_BLOCKS_PER_BANK
 
                 blockFailed = FALSE
 
                 FOR #UF2OFFSET = 0 TO 8
-                    IF bank2Data(#FWOFFSET + #UF2OFFSET) <> uf2Header(#UF2OFFSET) THEN
+                    IF bankData(#FWOFFSET + #UF2OFFSET) <> uf2Header(#UF2OFFSET) THEN
                         blockFailed = TRUE
                         PRINT AT XY(2, g_menuTopRow + 7), "Block start marker not found"
                         EXIT FOR
                     END IF
                 NEXT #UF2OFFSET
 
-                #UF2BLOCK = bank2Data(#FWOFFSET + 20) + (bank2Data(#FWOFFSET + 21) * 256)
+                #UF2BLOCK = bankData(#FWOFFSET + 20) + (bankData(#FWOFFSET + 21) * 256)
 
                 IF #UF2BLOCK <> #FWBLOCK THEN
                     PRINT AT XY(1, g_menuTopRow + 7), "Block seq. mismatch: ", #UF2BLOCK, " <> ", #FWBLOCK
@@ -143,7 +162,7 @@ verifyCartridgeFirmware: PROCEDURE
                 END IF
 
                 FOR #UF2OFFSET = #FIRMWARE_BLOCK_BYTES - 4 TO #FIRMWARE_BLOCK_BYTES - 1
-                    IF bank2Data(#FWOFFSET + #UF2OFFSET) <> uf2Header(#UF2OFFSET - 256) THEN
+                    IF bankData(#FWOFFSET + #UF2OFFSET) <> uf2Header(#UF2OFFSET - 256) THEN
                         blockFailed = TRUE
                         PRINT AT XY(2, g_menuTopRow + 7), "Block end marker not found"
                         EXIT FOR
@@ -189,11 +208,24 @@ firmwareWriteAndVerify: PROCEDURE
 
     FOR B = fwStartBank TO fwStartBank + fwBanks - 1
         BANKSEL(B)
+#endif
+#if NABU
+
+        ' TRAP: the old firmware is erased by now. Giving up here would need a USB update
+        WHILE BANK_LOADED <> B
+            PRINT AT XY(0, MENU_HELP_ROW), "Network error, any key to retry "
+            GOSUB waitForInput
+            PRINT AT XY(0, MENU_HELP_ROW), "                                "
+            GOSUB bankFileOpen
+            BANKSEL(B)
+        WEND
+#endif
+#if HAS_FIRMWARE
         #FWOFFSET = 0
         FOR BL = 1 TO FIRMWARE_BLOCKS_PER_BANK
             VDP_DISABLE_INT
 
-            DEFINE VRAM #VDP_FIRMWARE_DATA, #FIRMWARE_BLOCK_BYTES, VARPTR bank2Data(#FWOFFSET)
+            DEFINE VRAM #VDP_FIRMWARE_DATA, #FIRMWARE_BLOCK_BYTES, VARPTR bankData(#FWOFFSET)
             PRINT AT XY(23, a_popupTop), <3>(#FWBLOCK + 1),"/",#fwBlocks
 
             FWST = $c0 OR (#VDP_FIRMWARE_DATA / 256)

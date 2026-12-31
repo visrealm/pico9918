@@ -39,6 +39,8 @@ default. One firmware image carries both.
   GPU, which drives the command engine at once and has drawing functions for 3D: projection,
   back-face flags, clipped edge lists, filled polygons, points, and a chain that runs a frame from
   one trigger. See [docs/V9938-GPU.md](docs/V9938-GPU.md).
+* The NABU configurator updates the firmware too. It reads it through the network adapter, from the
+  `.dat` beside it in the release.
 * A dim `V9938` tag in the top border for a moment when software first uses the V9938's own
   registers.
 
