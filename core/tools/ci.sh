@@ -30,7 +30,8 @@
 #   package   install static and shared packages, then find_package and run both
 #   multi     the library and the consumer, instance threaded through every signature
 #   tms9918   the runtime TMS9918A personality against a locked F18A frame
-#   chip      every runtime chip personality, both calling conventions and line widths
+#   chip      every runtime chip personality, both calling conventions and line widths,
+#             and the version each splash shows
 #   python    the Python module against an installed library, and what it renders
 #
 # Most jobs use the firmware's single-instance calling convention. `multi`, part of
@@ -329,10 +330,17 @@ tms9918() {
 # Both instance modes, because the switch adds instance fields and that is where the two
 # differ, and then the consumer: the choice travels in the generated header, so the
 # thing worth proving is that a separate project picks it up and gets the entry points.
+splashCheck() {
+  "$PY" "$LIBROOT/tools/splashcheck.py" "$1/src/overlay/$2.c" "$LIBROOT/src/overlay/res/$3.png" \
+    "$LIBROOT/src/overlay/res/splash_font.png" "$LIBROOT/CMakeLists.txt"
+}
+
 chip() {
   configure "$OUT/chip" "$LIBROOT" -DPICO9918_RUNTIME_CHIP=ON -DPICO9918_WERROR=ON \
     -DPICO9918_TEXT80_8BPP=OFF -DCMAKE_C_FLAGS=-O2
   build "$OUT/chip"
+  splashCheck "$OUT/chip" bmp_splash splash
+  splashCheck "$OUT/chip" bmp_splash_pro splash_pro
 
   INSTANCE=0
   stage=$OUT/chip-stage

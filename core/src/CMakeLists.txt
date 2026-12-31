@@ -121,8 +121,15 @@ target_include_directories(${LIBRARY} PRIVATE
 # library, so no consumer needs to see the generated overlay headers.
 include(${CMAKE_CURRENT_LIST_DIR}/../pico9918_image_assets.cmake)
 
+# TRAP: every glyph, not the version, or each bump breaks the goldens. splashcheck.py checks the number
+if(PICO9918_GOLDEN)
+  set(splashVersion 0123456789.)
+else()
+  set(splashVersion ${PROJECT_VERSION})
+endif()
+
 if(NOT PICO9918_NO_SPLASH)
-  pico9918_generate_splash_source_ram(${LIBRARY} bmp_splash overlay/${PICO9918_SPLASH_IMAGE} splash ${PROJECT_VERSION})
+  pico9918_generate_splash_source_ram(${LIBRARY} bmp_splash overlay/${PICO9918_SPLASH_IMAGE} splash ${splashVersion})
 else()
   # PUBLIC: the guard elides the render call's body in the library TU and must
   # reach any consumer that includes overlay/splash.h.
@@ -187,7 +194,7 @@ if(PICO9918_RUNTIME_CHIP)
   # The PRO tier's splash, for the same reason: a board resolves PICO9918_SPLASH_IMAGE to
   # the one artwork it ships, and only a build that can switch personality needs both.
   if(NOT PICO9918_NO_SPLASH)
-    pico9918_generate_splash_source_ram(${LIBRARY} bmp_splash_pro overlay/res/splash_pro.png splashPro ${PROJECT_VERSION})
+    pico9918_generate_splash_source_ram(${LIBRARY} bmp_splash_pro overlay/res/splash_pro.png splashPro ${splashVersion})
   endif()
 else()
   set(PICO9918_BUILD_RUNTIME_CHIP 0)
