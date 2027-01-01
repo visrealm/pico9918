@@ -44,6 +44,10 @@ static void __attribute__((noinline)) __not_in_flash_func(updateTmsReadAhead)(vo
  */
 static void __attribute__((noinline)) __not_in_flash_func(tmsStatusRead)(uint8_t status)
 {
+  /* TRAP: this runs inside the strobe. /INT released there can lift /CSR, and tmsRead lets go of the bus */
+  if (pico9918_frame_int_impl())
+    while (!gpio_get(GPIO_CSR)) tight_loop_contents();
+
   pico9918_status_read_reconcile_impl(TMS_REGISTER(tms9918, 0x0F) & 0x0F, status);
   updateTmsReadAhead();
 }
