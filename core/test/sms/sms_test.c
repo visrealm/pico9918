@@ -237,6 +237,21 @@ static void heights(void)
   ctrl(0x00, 0x80 | PICO9918_REG_UNLOCK);
 }
 
+/** \brief a saved choice of the SMS base has to come back at the next boot */
+static void stored(void)
+{
+  scope = "stored settings";
+  uint8_t config[PICO9918_CONFIG_BYTES];
+  pico9918_config_defaults(config);
+  config[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_SMS;
+  pico9918_config_prepare_save(config, 0x10);
+  (void)pico9918_config_validate(config, 0x10);
+  check("the base", PICO9918_BASE_SMS, config[PICO9918_CONF_VDP_BASE]);
+  config[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_SMS + 1;
+  (void)pico9918_config_validate(config, 0x10);
+  check("a base there is not", PICO9918_BASE_TMS9918, config[PICO9918_CONF_VDP_BASE]);
+}
+
 int main(void)
 {
   pico9918_init();
@@ -253,6 +268,7 @@ int main(void)
   sprites();
   interrupts();
   heights();
+  stored();
 
   printf(failures ? "sms: %d FAILED\n" : "sms: all passed\n", failures);
   return failures != 0;

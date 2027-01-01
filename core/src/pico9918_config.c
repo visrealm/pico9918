@@ -18,6 +18,12 @@
 
 #include <string.h>
 
+#if PICO9918_SMS_BASE
+#define CONFIG_MAX_BASE PICO9918_BASE_SMS
+#else
+#define CONFIG_MAX_BASE PICO9918_BASE_V9938
+#endif
+
 const pico9918_config_field_t pico9918_config_fields[] = {
   {PICO9918_CONF_CRT_SCANLINES, 1, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
   {PICO9918_CONF_SCANLINE_SPRITES, 3, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
@@ -33,7 +39,7 @@ const pico9918_config_field_t pico9918_config_fields[] = {
   // WARNING: VR58/59 lets a host write any byte >= 8, so shipped units may carry residue in byte 15.
   // migrateNewFields compares strictly, so the stamp must be the release that first CLAIMS the byte:
   // an earlier one leaves a unit already on that version unswept, booting on residue.
-  {PICO9918_CONF_VDP_BASE, 1, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
+  {PICO9918_CONF_VDP_BASE, CONFIG_MAX_BASE, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
   {PICO9918_CONF_MDE1_MODE, 1, PICO9918_MDE1_DISABLED, PICO9918_PENDING_MIRROR_NONE, 0x2000},
   {PICO9918_CONF_F18A_MODE, 1, PICO9918_F18A_ALLOW, PICO9918_PENDING_MIRROR_NONE, 0x2000},
   {PICO9918_CONF_DIAG_CONFIG, 1, 0, PICO9918_PENDING_MIRROR_NONE, 0x2000},

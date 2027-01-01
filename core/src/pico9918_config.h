@@ -128,7 +128,7 @@ typedef enum
   PICO9918_CONF_VDP_DEVICE       = 12, // emulated host-clock variant (GROMCLK/CPUCLK pins)
   PICO9918_CONF_DISP_DRIVER_PREF = 13, // 0 = AUTO (detect dongle), 1 = force VGA, 2 = force SCART
   PICO9918_CONF_VGA_MODE         = 14, // 0 = 480p60 (extensible)
-  PICO9918_CONF_VDP_BASE         = 15, // render base: PICO9918_BASE_TMS9918 / _V9938
+  PICO9918_CONF_VDP_BASE         = 15, // render base: PICO9918_BASE_TMS9918 / _V9938 / _SMS
 
   PICO9918_CONF_DIAG             = 16,
   PICO9918_CONF_DIAG_REGISTERS   = 17,
