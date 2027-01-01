@@ -73,6 +73,7 @@
 #include "../pico9918.h"
 #include "../pico9918_config.h"
 #include "pico9918_v9938_priv.h"
+#include "pico9918_sms_priv.h"
 
 
 #define GRAPHICS_NUM_COLS   32
@@ -392,7 +393,7 @@ struct pico9918_s
   uint8_t palDirty;
 
   /* runtime base VDP selection (independent of F18A unlock) */
-  uint8_t vdpBase; /* PICO9918_BASE_TMS9918 or PICO9918_BASE_V9938 */
+  uint8_t vdpBase; /* PICO9918_BASE_* */
 
 #if PICO9918_V9938_BASE
   pico9918_v9938_t v9938; /**< the V9938 base's own state */
@@ -401,6 +402,10 @@ struct pico9918_s
   uint64_t gpuCmdDebt;    /**< a board's time for the GPU's own commands, in 1/16 ns, not yet paid in instructions */
   uint64_t gpuCmdCharged; /**< all of that time, paid or not, for CMD% */
 #endif
+#endif
+
+#if PICO9918_SMS_BASE
+  pico9918_sms_t sms; /**< the SMS base's own state */
 #endif
 
 #if PICO9918_BUILD_RUNTIME_CHIP
@@ -598,6 +603,22 @@ PICO9918_INLINE_HOT uint32_t pico9918_cpu_vram_addr_impl(PICO9918_INST_ARG uint3
 PICO9918_INTERNAL
 void pico9918_write_reg_value_impl(PICO9918_INST_ARG uint8_t regSelect, uint8_t value);
 
+#if PICO9918_SMS_BASE
+/** \brief the SMS VDP answers: it is the base and the F18A is locked */
+#define PICO9918_SMS_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_SMS && !PICO9918_UNLOCKED(T))
+
+/** \brief a base other than the TMS9918A answers, which is the one test the TMS9918A path pays */
+#define PICO9918_BASE_ACTIVE(T) ((T)->vdpBase != PICO9918_BASE_TMS9918 && !PICO9918_UNLOCKED(T))
+
+void pico9918_sms_write_ctrl(PICO9918_INST_ARG uint8_t data);
+void pico9918_sms_write_cram(PICO9918_INST_ARG uint8_t data);
+void pico9918_sms_status_read(PICO9918_INST_ARG uint8_t value);
+void pico9918_sms_reset(PICO9918_INST_ONLY_ARG);
+int pico9918_sms_lines(PICO9918_INST_ONLY_ARG);
+void pico9918_sms_line_start(PICO9918_INST_ARG uint32_t line);
+uint8_t pico9918_sms_scan_line(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
+#endif
+
 #if PICO9918_V9938_BASE
 /** \brief the V9938 answers: it is the base and the F18A is locked */
 #define PICO9918_V9938_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_V9938 && !PICO9918_UNLOCKED(T))
@@ -706,7 +727,18 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
 {
   pico9918_t* const bus = PICO9918_BUS(tms9918);
 
+#if PICO9918_SMS_BASE
+  if (PICO9918_BASE_ACTIVE(bus))
+  {
 #if PICO9918_V9938_BASE
+    if (bus->vdpBase == PICO9918_BASE_V9938)
+      pico9918_v9938_write_ctrl(PICO9918_INST data);
+    else
+#endif
+      pico9918_sms_write_ctrl(PICO9918_INST data);
+    return;
+  }
+#elif PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(bus))
   {
     pico9918_v9938_write_ctrl(PICO9918_INST data);
@@ -818,6 +850,13 @@ PICO9918_INLINE_HOT void pico9918_reset_access_flags_impl(PICO9918_INST_ONLY_ARG
  */
 PICO9918_INLINE_HOT void pico9918_status_read_reconcile_impl(PICO9918_INST_ARG uint8_t readReg, uint8_t readVal)
 {
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918))
+  {
+    pico9918_sms_status_read(PICO9918_INST readVal);
+    return;
+  }
+#endif
   pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
 
   if (!pico9918_status_select_active(PICO9918_INST_ONLY)) readReg = 0;
@@ -855,6 +894,14 @@ PICO9918_INLINE_HOT void pico9918_status_read_reconcile_impl(PICO9918_INST_ARG u
  */
 PICO9918_INLINE uint8_t pico9918_read_status_impl(PICO9918_INST_ONLY_ARG)
 {
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918))
+  {
+    const uint8_t smsVal = TMS_STATUS(tms9918, PICO9918_SR_STATUS);
+    pico9918_sms_status_read(PICO9918_INST smsVal);
+    return smsVal;
+  }
+#endif
   pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
 
   const uint8_t readReg = TMS_REGISTER(tms9918, PICO9918_REG_STATUS_SELECT) & PICO9918_R15_STATUS_NUM;
@@ -904,6 +951,13 @@ PICO9918_INLINE_HOT void pico9918_write_data_impl(PICO9918_INST_ARG uint8_t data
   if (TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) &
       PICO9918_R47_DATA_PORT) // data port is in palette mode
   {
+#if PICO9918_SMS_BASE
+    if (PICO9918_SMS_ACTIVE(bus))
+    {
+      pico9918_sms_write_cram(PICO9918_INST data);
+      return;
+    }
+#endif
     if (bus->palWriteStage == 0)
     {
       bus->palWriteStage0Value = data & 0x0f;

@@ -127,6 +127,9 @@ typedef enum
   TMS_MODE_V9938_G6,
   TMS_MODE_V9938_G7,
 #endif
+#ifdef PICO9918_SMS_BASE
+  TMS_MODE_SMS_4,
+#endif
   TMS_MODE_COUNT,
 } pico9918_mode_t;
 

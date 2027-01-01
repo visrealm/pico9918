@@ -271,6 +271,9 @@ const char* modeNames[] = {
 #ifdef PICO9918_V9938_BASE
   "GFX 4", "GFX 5", "GFX 6", "GFX 7",
 #endif
+#ifdef PICO9918_SMS_BASE
+  "SMS 4",
+#endif
 };
 _Static_assert(sizeof(modeNames) / sizeof(modeNames[0]) == TMS_MODE_COUNT, "a name per mode");
 

@@ -174,6 +174,9 @@ static inline pico9918_mode_t tmsMode(pico9918_t* tms9918)
 #if PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(tms9918)) return pico9918_v9938_mode(PICO9918_INST_ONLY);
 #endif
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918) && (TMS_REGISTER(tms9918, TMS_REG_0) & PICO9918_SMS_R0_M4)) return TMS_MODE_SMS_4;
+#endif
   /* The pre-A part leaves M3 undecoded, so the bit selects nothing and M1/M2 still do. */
   if ((TMS_REGISTER(tms9918, TMS_REG_0) & TMS_R0_MODE_GRAPHICS_II) && PICO9918_GM2(tms9918))
   {
@@ -429,6 +432,9 @@ PICO9918_DLLEXPORT void __time_critical_func(pico9918_reset)(PICO9918_INST_ONLY_
   }
 #if PICO9918_V9938_BASE
   if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
+#if PICO9918_SMS_BASE
+  if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
 #endif
 
   /* row-30 progressive has no border line, so nothing else invalidates the derived LUT */
@@ -3527,13 +3533,19 @@ PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INS
       tempStatus = pico9918_v9938_sprites(PICO9918_INST y, pixels);
       break;
 #endif
+#if PICO9918_SMS_BASE
+    case TMS_MODE_SMS_4:
+      PICO9918_FILL32_WAIT(PICO9918_FILL_LINE);
+      tempStatus = pico9918_sms_scan_line(PICO9918_INST y, pixels);
+      break;
+#endif
     }
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
   }
 #if PICO9918_V9938_BASE
-  else if (pico9918_cached_mode >= TMS_MODE_V9938_G5)
+  else if (pico9918_cached_mode >= TMS_MODE_V9938_G5 && pico9918_cached_mode <= TMS_MODE_V9938_G7)
   {
     blankedBitmapLine(PICO9918_INST pixels);
   }
@@ -3656,6 +3668,9 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
       {
 #if PICO9918_V9938_BASE
         if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
+#if PICO9918_SMS_BASE
+        if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
 #endif
         tms9918->configDirty    = true;
         tms9918->configVdpDirty = true;

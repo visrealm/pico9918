@@ -89,6 +89,7 @@ option(PICO9918_DIAG "Enable diagnostic mode" OFF)
 option(PICO9918_GPU_FRAME_COUNTER "Enable GPU frame counter" OFF)
 option(PICO9918_COLD_IN_FLASH "Keep boot-only cold code/data resident in flash (XIP) instead of copying to RAM" ON)
 option(PICO9918_V9938_BASE "Build image V: the V9938 base" ON)
+option(PICO9918_SMS_BASE "The Sega Master System base: Mode 4" ON)
 
 # Live test capture: one copy per scanline into a whole-frame buffer a debug
 # probe can read over SWD. Test builds only - it costs about a microsecond a
@@ -266,6 +267,7 @@ if(PICO9918_BUILD_COMBINED)
         -DPICO9918_NO_CLOCKS=${PICO9918_NO_CLOCKS}
         -DPICO9918_INT_ACTIVE_HIGH=${PICO9918_INT_ACTIVE_HIGH}
         -DPICO9918_V9938_BASE=${PICO9918_V9938_BASE}
+        -DPICO9918_SMS_BASE=${PICO9918_SMS_BASE}
         -DPICO9918_VERSION_SUFFIX=${PICO9918_VERSION_SUFFIX}
         -DPICO9918_PRERELEASE=${PICO9918_PRERELEASE}
         -DPICO_SDK_FETCH_FROM_GIT=${PICO_SDK_FETCH_FROM_GIT}

@@ -78,6 +78,7 @@
 /** \brief vdpBase values - the render base selected by PICO9918_CONF_VDP_BASE */
 #define PICO9918_BASE_TMS9918 0x00 /**< the TMS9918A base, which the F18A unlock extends */
 #define PICO9918_BASE_V9938   0x01 /**< the V9938 base */
+#define PICO9918_BASE_SMS     0x02 /**< the Sega Master System base, a 315-5246 */
 
 /** \brief PICO9918_CONF_CAPS bits. A build that lacks a capability leaves the byte as stored, so
  *         one written by another image can read back set: offer, never rely on, what it says */

@@ -264,15 +264,20 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
       }
     }
 
-#if PICO9918_V9938_BASE
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
     const uint8_t wasBase = tms9918->vdpBase;
 
     /* TRAP: the configurator writes byte 15 unlocked, and switching then resets the registers it draws with */
     if (!PICO9918_UNLOCKED(tms9918))
 #endif
-    tms9918->vdpBase = (tms9918->config[PICO9918_CONF_VDP_BASE] == PICO9918_BASE_V9938)
-                         ? PICO9918_BASE_V9938
-                         : PICO9918_BASE_TMS9918;
+    tms9918->vdpBase = (tms9918->config[PICO9918_CONF_VDP_BASE] == PICO9918_BASE_V9938) ? PICO9918_BASE_V9938
+#if PICO9918_SMS_BASE
+                       : (tms9918->config[PICO9918_CONF_VDP_BASE] == PICO9918_BASE_SMS) ? PICO9918_BASE_SMS
+#endif
+                                                                                        : PICO9918_BASE_TMS9918;
+#if PICO9918_SMS_BASE
+    if (tms9918->vdpBase == PICO9918_BASE_SMS && wasBase != PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
+#endif
 #if PICO9918_V9938_BASE
     if (tms9918->vdpBase == PICO9918_BASE_V9938 && wasBase != PICO9918_BASE_V9938)
       pico9918_v9938_reset(PICO9918_INST_ONLY);
