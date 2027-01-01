@@ -38,10 +38,13 @@ checkFirmwareVersion: PROCEDURE
 #if HAS_FIRMWARE
     PRINT AT XY(2, MENU_TITLE_ROW + 9), "Updating firmware now..."
 
-    GOSUB clearScreen
-    g_menuTopRow = MENU_TITLE_ROW + 3   ' firmwareMenu reads this for status text
-    SET_MENU(MENU_ID_FIRMWARE)
-    GOSUB firmwareMenu
+    rebootNeeded = FALSE
+    WHILE rebootNeeded = FALSE
+        GOSUB clearScreen
+        g_menuTopRow = MENU_TITLE_ROW + 3   ' firmwareMenu reads this for status text
+        SET_MENU(MENU_ID_FIRMWARE)
+        GOSUB firmwareMenu
+    WEND
 
     GOSUB clearScreen
     DRAW_TITLE("REBOOT REQUIRED")
