@@ -21,6 +21,8 @@ Not released yet; beta 1 is in preparation.
   line of every eight in the previous band's colours.
 * The horizontal interrupt (R19) fires as its line starts rather than once the line has been drawn,
   and also fires on lines below the picture.
+* Scrolled tile layers, and ECM tiles drawn over sprites, render faster, so busy 30-row ECM3 screens
+  drop fewer lines on the original PICO9918. Ghosts 'n Goblins lost one or two near the bottom.
 
 ## v1.3.1 - 2026-12-30
 
