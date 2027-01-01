@@ -24,6 +24,12 @@
 #define CONFIG_MAX_BASE PICO9918_BASE_V9938
 #endif
 
+#ifdef PICO_BUILD
+#define CONFIG_CAPS (PICO9918_CAP_V9938 | PICO9918_CAP_REBOOT)
+#else
+#define CONFIG_CAPS PICO9918_CAP_V9938
+#endif
+
 const pico9918_config_field_t pico9918_config_fields[] = {
   {PICO9918_CONF_CRT_SCANLINES, 1, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
   {PICO9918_CONF_SCANLINE_SPRITES, 3, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
@@ -148,7 +154,7 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CO
   config[PICO9918_CONF_HW_VERSION]    = hwVersion;
   config[PICO9918_CONF_SW_PRERELEASE] = PICO9918_BUILD_SW_PRERELEASE;
 #if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_CAPS]       = CONFIG_CAPS;
   config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 
@@ -158,6 +164,7 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CO
   config[PICO9918_CONF_PENDING_CONFIRM] = 0;
   config[PICO9918_CONF_SAVE_TO_FLASH]   = 0;
   config[PICO9918_CONF_RELOAD]          = 0;
+  config[PICO9918_CONF_REBOOT]          = 0;
 
   if (!settleFields(config, storedVer) && storedVer == CONFIG_RUNNING_VERSION) return false;
 
@@ -177,7 +184,7 @@ void pico9918_config_prepare_save(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t
   config[PICO9918_CONF_SW_PATCH_VERSION] = PICO9918_BUILD_SW_PATCH;
   config[PICO9918_CONF_SW_PRERELEASE]    = PICO9918_BUILD_SW_PRERELEASE;
 #if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+  config[PICO9918_CONF_CAPS]       = CONFIG_CAPS;
   config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 

@@ -62,7 +62,11 @@
  *   or the init table. The flash routines inline their ROM lookups, so the
  *   two lookup functions have no caller once main() is running.
  *
- *   The call graph behind this list was traced from the linked ELF of both
+ *   watchdog_reboot: the exception to the rule above. configActionCallback()
+ *   calls it from pico9918_gpu_loop(), on the core that does every flash
+ *   write, so XIP is always up when it runs, and it never returns to care.
+ *
+ *   The call graph behind the rest of this list was traced from the linked ELF of both
  *   boards: nothing reachable from pico9918_gpu_loop(), an IRQ handler or
  *   any address-taken function reaches an entry below.
  */
@@ -105,6 +109,7 @@ SECTIONS
         *(.text.rom_data_lookup)
         *(.text.__aeabi_float_init)
         *(.text.__aeabi_double_init)
+        *(.text.watchdog_reboot)
         . = ALIGN(8);
     }
 }

@@ -82,7 +82,8 @@
 
 /** \brief PICO9918_CONF_CAPS bits. A build that lacks a capability leaves the byte as stored, so
  *         one written by another image can read back set: offer, never rely on, what it says */
-#define PICO9918_CAP_V9938 0x01 /**< PICO9918_CONF_VDP_BASE can select the V9938 */
+#define PICO9918_CAP_V9938  0x01 /**< PICO9918_CONF_VDP_BASE can select the V9938 */
+#define PICO9918_CAP_REBOOT 0x02 /**< PICO9918_CONF_REBOOT restarts the board */
 
 #define PICO9918_MDE1_DISABLED    0 /**< PICO9918_CONF_MDE1_MODE: MODE1 is not wired, so the V9938 answers ports 0 and 1 only */
 #define PICO9918_MDE1_ACTIVE_HIGH 1 /**< PICO9918_CONF_MDE1_MODE: MODE1 is wired, active high, so ports 2 and 3 work */
@@ -162,7 +163,9 @@ typedef enum
 
   PICO9918_CONF_RELOAD = 207, // host command: reload the stored config on the thread that writes flash
 
-  // 208-245: free (246-251 only after checking the configurator sentinels)
+  PICO9918_CONF_REBOOT = 208, // restart the board, under PICO9918_CAP_REBOOT. Acted on after every save
+
+  // 209-245: free (246-251 only after checking the configurator sentinels)
 
   // commands (configurator writes 1 to trigger)
   PICO9918_CONF_SAVE_FORCED     = 252,

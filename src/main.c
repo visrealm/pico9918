@@ -31,6 +31,7 @@
 #include "tms_bus.h"
 
 #include "hardware/clocks.h"
+#include "hardware/watchdog.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 
@@ -59,6 +60,10 @@ static void configActionCallback(pico9918_t* tms9918, uint8_t* config, uint8_t k
     case PICO9918_CONF_PENDING_CANCEL: // user cancelled: keep this run going, revert on next boot
       erasePendingDisplay();
       config[PICO9918_CONF_PENDING_STATE] = PICO9918_PENDING_STATE_CONFIRMED;
+      break;
+
+    case PICO9918_CONF_REBOOT:
+      watchdog_reboot(0, 0, 0);
       break;
   }
 }
