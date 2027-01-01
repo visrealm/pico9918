@@ -114,6 +114,14 @@ renderMenuRow: PROCEDURE
     END
 
 ' -----------------------------------------------------------------------------
+' the current row's value count. The Base VDP row offers V9958 only where the firmware has it
+' -----------------------------------------------------------------------------
+valueCount: PROCEDURE
+    tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
+    IF currentOptionIndex = PICO9918_CONF_VDP_BASE THEN tempConfigValuesCount = g_vdpBaseCount
+    END
+
+' -----------------------------------------------------------------------------
 ' highlight a menu row. Arguments: a_menuIndexToRender
 ' -----------------------------------------------------------------------------
 highlightMenuRow: PROCEDURE
@@ -200,8 +208,8 @@ menuLoop: PROCEDURE
         END IF
 
     ' <fire>, <space> or <right> pressed? - next option value
-    ELSEIF NAV(NAV_OK OR NAV_RIGHT) THEN 
-        tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
+    ELSEIF NAV(NAV_OK OR NAV_RIGHT) THEN
+        GOSUB valueCount
         IF tempConfigValuesCount > 0 THEN
             IF currentOptionIndex < 200 THEN
                 currentValueIndex = tempConfigValues(currentOptionIndex)
@@ -213,8 +221,8 @@ menuLoop: PROCEDURE
         valueChanged = TRUE
 
     ' <left> pressed - previous option value
-    ELSEIF NAV(NAV_LEFT) THEN 
-        tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
+    ELSEIF NAV(NAV_LEFT) THEN
+        GOSUB valueCount
         IF tempConfigValuesCount > 0 THEN
             IF currentOptionIndex < 200 THEN
                 currentValueIndex = tempConfigValues(currentOptionIndex)

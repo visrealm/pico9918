@@ -66,7 +66,12 @@ PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ONLY_ARG)
   const pico9918_mode_t mode = pico9918_display_mode(PICO9918_INST_ONLY);
   const bool pixelsDoubled   = mode != TMS_MODE_V9938_G5 && mode != TMS_MODE_V9938_G6 &&
                              (mode != TMS_MODE_TEXT80 || pico9918_line_bytes(PICO9918_INST_ONLY) != TMS9918_PIXELS_X);
-  const uint8_t layout = (mode == TMS_MODE_V9938_G7) ? 3 : (uint8_t)(pixelsDoubled + 1);
+  bool direct = mode == TMS_MODE_V9938_G7;
+#if PICO9918_V9958_BASE
+  if (PICO9918_V9958(tms9918) && (TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_YJK))
+    direct = false;
+#endif
+  const uint8_t layout = direct ? 3 : (uint8_t)(pixelsDoubled + 1);
 #else
   const bool pixelsDoubled = pico9918_display_mode(PICO9918_INST_ONLY) != TMS_MODE_TEXT80 ||
                              pico9918_line_bytes(PICO9918_INST_ONLY) != TMS9918_PIXELS_X;

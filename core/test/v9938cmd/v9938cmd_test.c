@@ -810,6 +810,92 @@ static void mde1Disabled(void)
   MDE1 = PICO9918_MDE1_ACTIVE_HIGH;
 }
 
+static void setBase(uint8_t base)
+{
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = base;
+  pico9918_config_apply_now(PICO9918_INST true);
+  check("base applied", base, tms9918->vdpBase);
+}
+
+static void v9958Registers(void)
+{
+  scope = "v9958 registers";
+
+  check("V9938 S#1 ID", 0x00, status(1) & 0x3E);
+  reg(25, 0xFF);
+  reg(27, 0xFF);
+  check("V9938 ignores R#25", 0x00, TMS_REGISTER(tms9918, 25));
+  check("V9938 ignores R#27", 0x00, TMS_REGISTER(tms9918, 27));
+
+#if !PICO9918_V9958_BASE
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_V9958;
+  pico9918_config_apply_now(PICO9918_INST true);
+  check("no V9958 in this build", PICO9918_BASE_TMS9918, tms9918->vdpBase);
+  setBase(PICO9918_BASE_V9938);
+#else
+  setBase(PICO9918_BASE_V9958);
+  check("V9958 S#1 ID", 0x04, status(1) & 0x3E);
+
+  reg(24, 0xFF);
+  reg(25, 0xFF);
+  reg(26, 0xFF);
+  reg(27, 0xFF);
+  check("R#24 does not exist", 0x00, TMS_REGISTER(tms9918, 24));
+  check("R#25 mask", 0x7F, TMS_REGISTER(tms9918, 25));
+  check("R#26 mask", 0x3F, TMS_REGISTER(tms9918, 26));
+  check("R#27 mask", 0x07, TMS_REGISTER(tms9918, 27));
+
+  reg(17, 25);
+  pico9918_write_port(PICO9918_INST 3, 0x00);
+  pico9918_write_port(PICO9918_INST 3, 0x15);
+  check("R#25 through port 3", 0x00, TMS_REGISTER(tms9918, 25));
+  check("R#26 through port 3", 0x15, TMS_REGISTER(tms9918, 26));
+
+  setBase(PICO9918_BASE_V9938);
+  check("reset clears R#26", 0x00, TMS_REGISTER(tms9918, 26));
+  check("V9938 S#1 ID again", 0x00, status(1) & 0x3E);
+#endif
+}
+
+static const vmode_t NON_BITMAP = {"V9958 CMD in G1", 0x00, 8, 256, false};
+
+static void v9958Commands(void)
+{
+  scope = "v9958 CMD";
+  clearVram();
+  setMode(&NON_BITMAP);
+
+  reg(25, 0x40);
+  setup(0, 0, 0, 0, 2, 1, 0x3C, 0, HMMV);
+  check("V9938 runs no command in G1", 0, s2() & CE);
+  check("V9938 VRAM untouched", 0, V(0));
+
+#if PICO9918_V9958_BASE
+  setBase(PICO9918_BASE_V9958);
+  setMode(&NON_BITMAP);
+  setup(0, 0, 0, 0, 2, 1, 0x3C, 0, HMMV);
+  check("CMD clear runs no command in G1", 0, s2() & CE);
+  check("CMD clear VRAM untouched", 0, V(0));
+
+  reg(25, 0x40);
+  everyMode(&NON_BITMAP);
+
+  scope = "v9958 CMD";
+  clearVram();
+  cmd(0, 0, 4, 600, 2, 1, 0x5D, 0, HMMV);
+  check("rows wrap at 512", 0x5D, V(88 * 256 + 4));
+
+#if PICO9918_EXP_RAM
+  cmd(0, 0, 4, 300, 2, 1, 0x6E, MXD, HMMV);
+  check("MXD rows wrap at 256", 0x6E, V(0x20000 + 44 * 256 + 4));
+  check("MXD main untouched", 0, V(300 * 256 + 4));
+#endif
+
+  reg(25, 0x00);
+  setBase(PICO9918_BASE_V9938);
+#endif
+}
+
 int main(void)
 {
   pico9918_init();
@@ -834,6 +920,8 @@ int main(void)
   planar();
   expansion();
   control();
+  v9958Registers();
+  v9958Commands();
 
   if (failures)
   {

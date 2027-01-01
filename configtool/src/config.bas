@@ -58,7 +58,7 @@ rebootFields:
 saveOptions: PROCEDURE
 
 #if V9938_PROBE
-    IF tempConfigValues(PICO9918_CONF_VDP_BASE) = 1 THEN GOSUB mde1Refresh
+    IF tempConfigValues(PICO9918_CONF_VDP_BASE) >= 1 THEN GOSUB mde1Refresh
 #endif
 
     ' factory reset takes the FORCED path so the user isn't asked to confirm
@@ -117,6 +117,8 @@ vdpLoadConfigValues: PROCEDURE
     optValue = VDP_STATUS
     g_mainSkip = 1
     IF optValue <> $FF THEN g_mainSkip = 1 - (optValue AND 1)
+    g_vdpBaseCount = 2
+    IF optValue <> $FF THEN g_vdpBaseCount = 2 + ((optValue AND 2) / 2)
     VDP_STATUS_REG0
 #endif
     END

@@ -52,7 +52,7 @@ mde1Refresh: PROCEDURE
 ' -----------------------------------------------------------------------------
 mde1Gate: PROCEDURE
     IF vdpOptId = PICO9918_CONF_VDP_BASE THEN
-        IF tempConfigValues(vdpOptId) = 1 THEN
+        IF tempConfigValues(vdpOptId) >= 1 THEN
             GOSUB mde1Refresh
             IF mde1Ok THEN
                 PRINT AT XY(0, MENU_HELP_ROW), "  V9938: full (MDE1 detected)   "

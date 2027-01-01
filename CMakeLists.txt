@@ -128,15 +128,19 @@ set(PICO9918_SINGLE_INSTANCE 1 CACHE BOOL "One implicit VDP instance, dropping t
 # represent. It costs a 512-byte line and twice the palette expansion, which only
 # the RP2350 has the budget for.
 if(PICO_PLATFORM STREQUAL "rp2350" OR PICO_BOARD STREQUAL "pico9918pro")
-    set(PICO9918_TEXT80_8BPP_DEFAULT ON)
+    set(PICO9918_BOARD_RP2350 ON)
 else()
-    set(PICO9918_TEXT80_8BPP_DEFAULT OFF)
+    set(PICO9918_BOARD_RP2350 OFF)
 endif()
 # The option itself is core's, so that a standalone consumer of the published library can
 # set it too. Seeding the cache before add_subdirectory is what makes the board the
 # default here without a second option() shadowing it.
-set(PICO9918_TEXT80_8BPP ${PICO9918_TEXT80_8BPP_DEFAULT} CACHE BOOL
+set(PICO9918_TEXT80_8BPP ${PICO9918_BOARD_RP2350} CACHE BOOL
     "80-column text at 8bpp: ECM, palette select and bitmap layer in T80")
+
+# The V9958's additions are the RP2350's alone: the RP2040's image V has no RAM for them.
+set(PICO9918_V9958_BASE ${PICO9918_BOARD_RP2350} CACHE BOOL
+    "V9958 base: horizontal scroll, commands in every mode and YJK, on the V9938 base")
 
 # Generated, so PROJECT_NUMBER comes from the version above rather than being a
 # second place to bump. The library's Doxyfile is templated the same way.

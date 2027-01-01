@@ -143,7 +143,7 @@ class VdpAccess:
         pram = self.read(self.at(VRAM_PRAM), 64 * 2)   # 0xFRGB, big-endian
         pal = rgb_palette(struct.unpack_from(">H", pram, i * 2)[0] for i in range(64))
         regs = self.regs()
-        if "vdpBase" in self.off and self.read(self.inst + self.off["vdpBase"], 1)[0] == V9938_BASE:
+        if "vdpBase" in self.off and self.read(self.inst + self.off["vdpBase"], 1)[0] >= V9938_BASE:
             mode = ((regs[0] & 0x0E) << 1) | ((regs[1] & 0x08) >> 2) | ((regs[1] & 0x10) >> 4)
             packed = width == PIXELS_X and mode in V9938_PAIRED
             vscale = 2

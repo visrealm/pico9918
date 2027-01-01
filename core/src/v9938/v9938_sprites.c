@@ -159,7 +159,11 @@ uint8_t __time_critical_func(pico9918_v9938_sprites)(PICO9918_INST_ARG uint32_t 
   const pico9918_mode_t mode = pico9918_cached_mode;
   uint8_t local[16];
   const uint8_t* lut = g7SpriteColor;
-  if (mode != TMS_MODE_V9938_G7)
+  if (mode != TMS_MODE_V9938_G7
+#if PICO9918_V9958_BASE
+      || pico9918_v9958_yjk(PICO9918_INST_ONLY)
+#endif
+  )
   {
     for (uint32_t c = 0; c < 16; ++c)
       local[c] = (uint8_t)((mode == TMS_MODE_V9938_G5)   ? (((c >> 2) << 4) | (c & 3))

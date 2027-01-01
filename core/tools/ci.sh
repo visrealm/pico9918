@@ -173,6 +173,13 @@ v9938() {
   build "$OUT-v9938"
   "$(findExe "$OUT-v9938" v9938cmd_test)"
   "$(findExe "$OUT-v9938" v9938spr_test)"
+
+  # the RP2040's image V: the V9938 without the V9958's additions
+  configure "$OUT-v9938-only" "$LIBROOT" -DPICO9918_V9938_BASE=ON -DPICO9918_V9958_BASE=OFF \
+    -DPICO9918_V9938CMD_TEST=ON -DPICO9918_V9938SPR_TEST=ON -DCMAKE_C_FLAGS=-O2
+  build "$OUT-v9938-only"
+  "$(findExe "$OUT-v9938-only" v9938cmd_test)"
+  "$(findExe "$OUT-v9938-only" v9938spr_test)"
 }
 
 # Keep the debug API explicit here even though it is now the host default: this job owns

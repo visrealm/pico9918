@@ -512,6 +512,11 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
   PICO9918_BLANKING(tms9918) = 1; // H
 
   // convert all pixel data from color index to the host pixel format
+#if PICO9918_V9958_BASE
+  if (pico9918_v9958_yjk(PICO9918_INST_ONLY))
+    pico9918_v9958_yjk_expand((uint32_t*)(dPixels + leftBorder), lineSource);
+  else
+#endif
 #if PICO9918_TEXT80_8BPP
   if (lineBytes != TMS9918_PIXELS_X)
     PICO9918_EXPAND_INDEXED_WIDE(dPixels + leftBorder, lineSource, lineBytes, pico9918_palette_lut);
