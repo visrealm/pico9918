@@ -20,9 +20,6 @@
 #elif CREATIVISION
     CONST BANK_SIZE = 0
     #INFO "No banking / No firmware upgrade"
-#elif SG1000
-    CONST BANK_SIZE = 0
-    #INFO "No banking / No firmware upgrade"
 #elif TI994A
     CONST BANK_SIZE = 8
     CONST TI994A_BANKED = 1
