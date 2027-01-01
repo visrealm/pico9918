@@ -79,6 +79,7 @@ checkPendingDisplayChange: PROCEDURE
         VDP_CONFIG(PICO9918_CONF_PENDING_CONFIRM) = 1
     ELSE
         VDP_CONFIG(PICO9918_CONF_PENDING_CANCEL) = 1
+        g_restart = g_canRestart
     END IF
 
     END

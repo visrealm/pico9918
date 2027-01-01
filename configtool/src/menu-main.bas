@@ -288,6 +288,8 @@ mainMenu: PROCEDURE
                     GOSUB saveOptionsMenu
             END SELECT
 
+            IF g_restart THEN EXIT WHILE
+
             IF menu THEN
                 SET_MENU(menu)
                 EXIT WHILE

@@ -57,12 +57,12 @@ CONST OPT_OFFSET_F18A_MODE  = OPT_OFFSET_VDP_BASE + OPT_COUNT_VDP_BASE
 configMenuData:
     ' Main menu - MENU_OFFSET_MAIN, MENU_COUNT_MAIN (+1 trailing empty row)
 #if V9938_PROBE
-    DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, "VDP to emulate (requires reboot)"
+    DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, " VDP to emulate (restarts VDP)  "
 #else
     DATA BYTE PICO9918_CONF_VDP_BASE,         "Base VDP        ", OPT_OFFSET_VDP_BASE, OPT_COUNT_VDP_BASE, "V9938L = limited on this device "
 #endif
     DATA BYTE PICO9918_CONF_F18A_MODE,        "F18A mode       ", OPT_OFFSET_F18A_MODE, OPT_COUNT_F18A_MODE, "Block: software sees a TMS9918A "
-    DATA BYTE PICO9918_CONF_CLOCK_PRESET_ID,  "Clock frequency ", OPT_OFFSET_CLOCK,   OPT_COUNT_CLOCK,   "  MCU clock  (requires reboot)  "
+    DATA BYTE PICO9918_CONF_CLOCK_PRESET_ID,  "Clock frequency ", OPT_OFFSET_CLOCK,   OPT_COUNT_CLOCK,   "   MCU clock  (restarts VDP)    "
     DATA BYTE CONF_MENU_VIDEO,       "Video        >>>", 0,                  0,                 "Video output and display options"
     DATA BYTE CONF_MENU_DIAG,        "Diagnostics  >>>", 0,                  0,                 "   Manage diagnostics options   "
     DATA BYTE CONF_MENU_PALETTE,     "Palette      >>>", 0,                  0,                 "     Change default palette     "
@@ -97,9 +97,9 @@ configMenuData:
     DATA BYTE CONF_MENU_CANCEL,      "<<< Main menu   ", 0,                  0,                 "        Back to main menu       "
 
     ' Video submenu - MENU_OFFSET_VIDEO, MENU_COUNT_VIDEO. Scanline sprites is MENU_INDEX_SPRITES
-    DATA BYTE PICO9918_CONF_DISP_DRIVER_PREF, "Driver          ", OPT_OFFSET_DRIVER,     OPT_COUNT_DRIVER,     "Output driver (requires reboot) "
-    DATA BYTE PICO9918_CONF_VGA_MODE,         "VGA/HDMI mode   ", OPT_OFFSET_VGA_MODE,   OPT_COUNT_VGA_MODE,   "  VGA mode  (requires reboot)   "
-    DATA BYTE PICO9918_CONF_SCART_MODE,       "SCART mode      ", OPT_OFFSET_SCART_MODE, OPT_COUNT_SCART_MODE, " SCART mode  (requires reboot)  "
+    DATA BYTE PICO9918_CONF_DISP_DRIVER_PREF, "Driver          ", OPT_OFFSET_DRIVER,     OPT_COUNT_DRIVER,     " Output driver (restarts VDP)   "
+    DATA BYTE PICO9918_CONF_VGA_MODE,         "VGA/HDMI mode   ", OPT_OFFSET_VGA_MODE,   OPT_COUNT_VGA_MODE,   "   VGA mode  (restarts VDP)     "
+    DATA BYTE PICO9918_CONF_SCART_MODE,       "SCART mode      ", OPT_OFFSET_SCART_MODE, OPT_COUNT_SCART_MODE, "  SCART mode  (restarts VDP)    "
     DATA BYTE PICO9918_CONF_CRT_SCANLINES,    "CRT scanlines   ", OPT_OFFSET_ONOFF,      OPT_COUNT_ONOFF,      "    Faux CRT scanline effect    "
     DATA BYTE PICO9918_CONF_SCANLINE_SPRITES, "Scanline sprites", OPT_OFFSET_SPRITES,    OPT_COUNT_SPRITES,    "                                "
     DATA BYTE CONF_MENU_CANCEL,      "<<< Main menu   ", 0,                     0,                    "        Back to main menu       "

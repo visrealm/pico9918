@@ -79,6 +79,7 @@ saveOptions: PROCEDURE
         rebootFieldIdx = rebootFields(I)
         IF savedConfigValues(rebootFieldIdx) <> tempConfigValues(rebootFieldIdx) THEN rebootNeeded = TRUE
     NEXT I
+    IF rebootNeeded THEN g_restart = g_canRestart
 
     ' update device values again
     FOR I = 0 TO CONF_COUNT - 1
@@ -120,9 +121,28 @@ vdpLoadConfigValues: PROCEDURE
     VDP_REG(58) = PICO9918_CONF_CAPS
     optValue = VDP_STATUS
     g_mainSkip = 1
-    IF optValue <> $FF THEN g_mainSkip = 1 - (optValue AND 1)
+    g_canRestart = FALSE
+    IF optValue <> $FF THEN
+        g_mainSkip = 1 - (optValue AND 1)
+        IF optValue AND 2 THEN g_canRestart = TRUE
+    END IF
     VDP_STATUS_REG0
 #endif
+    END
+
+' -----------------------------------------------------------------------------
+' restart the PICO9918, and leave it alone until it is back
+' -----------------------------------------------------------------------------
+restartDevice: PROCEDURE
+    PRINT AT XY(5, 11), "Restarting PICO9918..."
+    VDP_ENABLE_INT
+    FOR I = 1 TO 45
+        WAIT
+    NEXT I
+    VDP_DISABLE_INT
+    VDP_CONFIG(PICO9918_CONF_REBOOT) = 1
+    FOR #I = 0 TO 20000
+    NEXT #I
     END
 
 ' -----------------------------------------------------------------------------
