@@ -23,6 +23,8 @@ Not released yet; beta 1 is in preparation.
   and also fires on lines below the picture.
 * Scrolled tile layers, and ECM tiles drawn over sprites, render faster, so busy 30-row ECM3 screens
   drop fewer lines on the original PICO9918. Ghosts 'n Goblins lost one or two near the bottom.
+* Reading the status register releases `/INT` once the read has finished rather than during it. On an
+  SC-3000 the release could cut the read short, which upset OutRun.
 
 ## v1.3.1 - 2026-12-30
 
