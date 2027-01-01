@@ -724,7 +724,7 @@ def elf_symbols(elf):
 TMS_FIELDS = ("isUnlocked", "lockedMask", "palDirty", "config", "configDirty", "vram",
               "gpuAddress", "restart", "flash", "vdpBase", "v9938")
 CAPTURE_FIELDS = ("request", "frame", "rows", "width", "window", "start", "crc", "seen",
-                  "pixels", "skipped", "skippedRows", "lineTimes")
+                  "pixels", "skipped", "skippedRows", "lineTimes", "rowPalette")
 
 # Fields whose SIZE is wanted too, because nothing else in the struct gives it away:
 # lineTimes is the last member, so there is no successor offset to subtract from. The

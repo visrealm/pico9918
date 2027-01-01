@@ -12,6 +12,7 @@ were spent on the test rather than the firmware.
 ```
 live9918.py     the board: SWD, flashing, capture, PNG
 intpin.py       the /INT pin itself, which no scene describes
+hsyncpal.py     the line a GPU palette change lands on, with convert9918's per-scanline program
 busflash.py     firmware update over the host bus, for a board with no SWD
 pendingflow.py  the display-change confirmation flow, across host resets and power cycles
 perf.py         every scene against the clock

@@ -245,7 +245,8 @@ extern "C"
    *
    * y:      the display line. For an interlaced mode bit 12 carries the field number
    *         and bits 11-0 the line within the field, which is the encoding the host's
-   *         VGA layer already uses.
+   *         VGA layer already uses. A board draws a line ahead, so it asks for line
+   *         0x0fff before each field's line 0, which draws line 0 and hands out border.
    * params: the host's display parameters for this line (above).
    * pixels: the host's scanline buffer, at least hVirtualPixels wide and 4-byte
    *         aligned - see the geometry note on pico9918_scanline_params_t.

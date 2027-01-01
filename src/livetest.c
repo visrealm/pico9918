@@ -12,6 +12,7 @@
  */
 
 #include "livetest.h"
+#include "impl/pico9918_priv.h"
 
 #include "pico/stdlib.h"
 #include "hardware/dma.h"
@@ -49,7 +50,13 @@ void __time_critical_func(liveTestNoteRow)(uint16_t y, uint32_t us)
   }
   expected = y + 1;
 
-  if (y < LIVE_TEST_ROWS) liveTestCapture.lineTimes[y] = us > 255 ? 255 : us;
+  if (y < LIVE_TEST_ROWS)
+  {
+    liveTestCapture.lineTimes[y]     = us > 255 ? 255 : us;
+    static const uint8_t entries[] = {0, 15, 16, 31, 47};
+    for (uint32_t i = 0; i < sizeof(entries); ++i)
+      liveTestCapture.rowPalette[y][i] = (uint16_t)pico9918_palette_lut[entries[i]];
+  }
 }
 
 /** \brief copy a scanline into the window while a capture is armed */

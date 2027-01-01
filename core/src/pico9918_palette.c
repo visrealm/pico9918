@@ -68,16 +68,13 @@ static inline void cachePixelPair(PICO9918_PALETTE_LUT_T* dest, const uint16_t* 
   dest[1]                               = PICO9918_PIXEL_PAIR(packed >> 16);
 }
 
-PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ONLY_ARG)
+PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ARG bool packedNibbles)
 {
+  const bool pixelsDoubled = !packedNibbles;
 #if PICO9918_V9938_BASE
-  const pico9918_mode_t mode = pico9918_display_mode(PICO9918_INST_ONLY);
-  const bool pixelsDoubled   = mode != TMS_MODE_V9938_G5 && mode != TMS_MODE_V9938_G6 &&
-                             (mode != TMS_MODE_TEXT80 || pico9918_line_bytes(PICO9918_INST_ONLY) != TMS9918_PIXELS_X);
-  const uint8_t layout = (mode == TMS_MODE_V9938_G7) ? 3 : (uint8_t)(pixelsDoubled + 1);
+  const uint8_t layout =
+    (pico9918_display_mode(PICO9918_INST_ONLY) == TMS_MODE_V9938_G7) ? 3 : (uint8_t)(pixelsDoubled + 1);
 #else
-  const bool pixelsDoubled = pico9918_display_mode(PICO9918_INST_ONLY) != TMS_MODE_TEXT80 ||
-                             pico9918_line_bytes(PICO9918_INST_ONLY) != TMS9918_PIXELS_X;
 #define layout ((uint8_t)(pixelsDoubled + 1))
 #endif
   const uint16_t* source   = PICO9918_PRAM(tms9918);

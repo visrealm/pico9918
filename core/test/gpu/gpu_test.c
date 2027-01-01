@@ -16,14 +16,18 @@
  * host servicing the GPU once a scanline sees the chip only when a scanline boundary
  * happens to fall in between - a real flaky-detection bug in two emulators.
  *
- * The last section is the DMA engine, which is here because a program triggering one is
+ * The DMA engine is here too, because a program triggering one is
  * the only way to reach it: the ports it answers to are above the address space a host
  * can write.
+ *
+ * The last section is which line a program woken by the horizontal trigger colours, and
+ * which lines raise the horizontal interrupt.
  */
 
 #include "impl/pico9918_priv.h"
 #include "gpu/gpu.h"
 #include "pico9918_debug.h"
+#include "pico9918_frame.h"
 
 #include <stdio.h>
 
@@ -237,6 +241,110 @@ static bool armedWatch(pico9918_t* vdp, uint16_t pc, void* userdata)
   return pc != armedStopAt;
 }
 #endif
+
+#define FRAME_LINES 240
+#define PICTURE_TOP 24
+
+static uint16_t lineColour[FRAME_LINES];
+
+/* One frame, keeping the colour in the middle of each line and the last line to raise HF, or -1. */
+static int runFrame(void)
+{
+  static const pico9918_scanline_params_t params = {640, FRAME_LINES, false, 0};
+  static PICO9918_FRAME_LINE_BUFFER(line, 640);
+  int hfLine = -1;
+
+  pico9918_frame_porch(PICO9918_INST_ONLY);
+  for (uint16_t y = 0; y < FRAME_LINES; ++y)
+  {
+    TMS_STATUS(tms9918, PICO9918_SR_IDENT) &= (uint8_t)~PICO9918_SR1_HF;
+    pico9918_frame_scanline(PICO9918_INST y, &params, line);
+    lineColour[y] = (uint16_t)line[320];
+    if (TMS_STATUS(tms9918, PICO9918_SR_IDENT) & PICO9918_SR1_HF) hfLine = y - PICTURE_TOP;
+  }
+  return hfLine;
+}
+
+/* Run a program the horizontal trigger wakes, and check each line shows the number \p late lines above it. */
+static void checkLineColours(const char* what, const uint8_t* program, unsigned size, unsigned late)
+{
+  for (unsigned i = 0; i < size; ++i) tms9918->vram.bytes[PROGRAM_AT + i] = program[i];
+  regWrite(PICO9918_REG_PALETTE_SELECT, 0);
+  arm();
+  regWrite(PICO9918_REG_ENHANCED2, PICO9918_R50_GPU_HSYNC);
+  runFrame();
+  runFrame();
+  regWrite(PICO9918_REG_ENHANCED2, 0);
+  regWrite(PICO9918_REG_PALETTE_SELECT, 0);
+
+  for (unsigned y = 1; y < 192; ++y)
+  {
+    const uint16_t wanted = (uint16_t)PICO9918_PIXEL_FROM_RGB12((uint16_t)((y - late) << 8));
+    if (lineColour[PICTURE_TOP + y] == wanted) continue;
+    printf("  line %u\n", y);
+    fail(what, wanted, lineColour[PICTURE_TOP + y]);
+    return;
+  }
+}
+
+static void testFrame(void)
+{
+  /*
+   *   IDLE                0340
+   *   MOVB @>7000, R0     D020 7000
+   *   SRL  R0, 8          0980
+   *   MOV  R0, @>5000     C800 5000     the backdrop, on the line that woke it
+   *   JMP  $-12           10F9
+   */
+  static const uint8_t oneBank[] = {0x03, 0x40, 0xd0, 0x20, 0x70, 0x00, 0x09,
+                                    0x80, 0xc8, 0x00, 0x50, 0x00, 0x10, 0xf9};
+
+  /*
+   *   IDLE                0340
+   *   MOVB @>7000, R0     D020 7000
+   *   SRL  R0, 8          0980
+   *   MOV  R0, R1         C040
+   *   ANDI R1, 1          0241 0001
+   *   MOV  R1, R2         C081
+   *   SLA  R2, 5          0A52
+   *   MOV  R0, @>5000(R2) C880 5000     the bank not on show
+   *   SWPB R1             06C1
+   *   MOVB R1, @>6018     D801 6018     VR24, so the line after shows it
+   *   JMP  $-28           10F1
+   */
+  static const uint8_t twoBanks[] = {0x03, 0x40, 0xd0, 0x20, 0x70, 0x00, 0x09, 0x80, 0xc0, 0x40,
+                                     0x02, 0x41, 0x00, 0x01, 0xc0, 0x81, 0x0a, 0x52, 0xc8, 0x80,
+                                     0x50, 0x00, 0x06, 0xc1, 0xd8, 0x01, 0x60, 0x18, 0x10, 0xf1};
+
+  static const uint8_t hfLines[] = {0, 1, 100, 191, 192, 215};
+
+  pico9918_frame_display_t display = {480, false, 2, FRAME_LINES};
+  pico9918_frame_geometry(PICO9918_INST & display);
+  regWrite(TMS_REG_1, 0);
+  regWrite(TMS_REG_FG_BG_COLOR, 0);
+
+  checkLineColours("palette-line", oneBank, sizeof(oneBank), 0);
+  checkLineColours("palette-two-banks", twoBanks, sizeof(twoBanks), 1);
+
+  for (unsigned i = 0; i < sizeof(hfLines); ++i)
+  {
+    const int wanted = hfLines[i] ? hfLines[i] : -1;
+    regWrite(PICO9918_REG_HORZ_INT_LINE, hfLines[i]);
+    const int got = runFrame();
+    if (got != wanted) fail("hf-line", (unsigned)wanted, (unsigned)got);
+  }
+
+  /* below the picture, where no line is drawn to put the number back */
+  regWrite(PICO9918_REG_HORZ_INT_LINE, 200);
+  pico9918_set_status_impl(PICO9918_INST 0x1f);
+  runFrame();
+  const uint8_t numberAfter = pico9918_frame_status_impl(PICO9918_INST_ONLY) & PICO9918_SR0_SPRITE_NUM;
+  regWrite(PICO9918_REG_HORZ_INT_LINE, 0);
+  pico9918_set_status_impl(PICO9918_INST 0x1f);
+  runFrame();
+  const uint8_t numberWithout = pico9918_frame_status_impl(PICO9918_INST_ONLY) & PICO9918_SR0_SPRITE_NUM;
+  if (numberAfter != numberWithout) fail("hf-sprite-number", numberWithout, numberAfter);
+}
 
 int main(void)
 {
@@ -693,6 +801,8 @@ int main(void)
   dma(0x1100, 0x1900, 8, 2, 136, 0x02);
   expect("dma-dec-edge-fwd-row1", 0x1978, 0xb8);
   expect("dma-dec-edge-fwd-not-back", 0x1878, 0x00);
+
+  testFrame();
 
   printf("%s: library-paced GPU, %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
   return failures != 0;

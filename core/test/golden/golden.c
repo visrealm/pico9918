@@ -899,7 +899,7 @@ static void renderScene(const Scene* scene, int* lines5s, int* linesCol)
     {
       const bool paired = pico9918_display_mode(PICO9918_INST_ONLY) == TMS_MODE_TEXT80 &&
                           pico9918_line_bytes(PICO9918_INST_ONLY) == TMS9918_PIXELS_X;
-      pico9918_palette_regenerate();
+      pico9918_palette_regenerate(paired);
       refRegenerate(paired);
     }
 

@@ -62,6 +62,18 @@ default. One firmware image carries both.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
 
+## v1.3.2
+
+Not released yet; beta 1 is in preparation.
+
+### Fixed
+
+* A palette change made by a GPU program that the horizontal trigger wakes now colours the line it
+  was woken on, as on the F18A, instead of the line after. The Blackwood Mansion showed the first
+  line of every eight in the previous band's colours.
+* The horizontal interrupt (R19) fires as its line starts rather than once the line has been drawn,
+  and also fires on lines below the picture.
+
 ## v1.3.1 - 2026-12-30
 
 Fixes corrupted graphics on some machines, and brings host bus timing closer to the original
