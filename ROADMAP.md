@@ -89,7 +89,6 @@ Wanted, but not assigned to a version.
 * Tile layer 2 and tile-layer-1 disable in plain two-tone 80-column text on the RP2040, not only
   with position-based attributes.
 * Expose a real-time clock through PICO9918 registers ([#67](https://github.com/visrealm/pico9918/issues/67)).
-* Sega Master System Mode 4 ([#61](https://github.com/visrealm/pico9918/issues/61)).
 * Symbols, footprints and 3D renders for incorporating the PICO9918 into new designs
   ([#60](https://github.com/visrealm/pico9918/issues/60)).
 * No-cut modification parts list ([#30](https://github.com/visrealm/pico9918/issues/30)).
