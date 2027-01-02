@@ -80,7 +80,7 @@ endif()
 # The library's version, and what `find_package(pico9918_core 1.3)` matches. Kept
 # in step with the firmware release it is generated from - the firmware's root
 # CMakeLists checks the two agree.
-project(pico9918_core VERSION 1.3.1 LANGUAGES C)
+project(pico9918_core VERSION 1.3.2 LANGUAGES C)
 
 # Set by a parent generating this library from the same release. Checked here because
 # project() sets pico9918_core_VERSION in this scope only: a parent reads an empty

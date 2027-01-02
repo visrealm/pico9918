@@ -57,7 +57,7 @@ if(NOT DEFINED PICO9918_MINOR_VER)
     set(PICO9918_MINOR_VER 3)
 endif()
 if(NOT DEFINED PICO9918_PATCH_VER)
-    set(PICO9918_PATCH_VER 1)
+    set(PICO9918_PATCH_VER 2)
 endif()
 # The stage this branch is heading for, emptied for the final release. A tagged CI build passes
 # its own, so this is what an untagged build reports.

@@ -60,10 +60,9 @@ static inline void cachePixelPair(PICO9918_PALETTE_LUT_T* dest, const uint16_t* 
   dest[1]                               = PICO9918_PIXEL_PAIR(packed >> 16);
 }
 
-PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ONLY_ARG)
+PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ARG bool packedNibbles)
 {
-  const bool pixelsDoubled = pico9918_display_mode(PICO9918_INST_ONLY) != TMS_MODE_TEXT80 ||
-                             pico9918_line_bytes(PICO9918_INST_ONLY) != TMS9918_PIXELS_X;
+  const bool pixelsDoubled = !packedNibbles;
   const uint16_t* source   = tms9918->vram.map.pram;
   const pico9918_aliasing_u32_t* words =
     (const pico9918_aliasing_u32_t*)PICO9918_ASSUME_ALIGNED(source, 4);

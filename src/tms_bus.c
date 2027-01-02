@@ -54,6 +54,10 @@ static void __not_in_flash_func(tmsReadIrqHandler)(void)
   }
   else
   {
+    /* TRAP: this runs inside the strobe. /INT released there can lift /CSR, and tmsRead lets go of the bus */
+    if (pico9918_frame_int_impl())
+      while (!gpio_get(GPIO_CSR)) tight_loop_contents();
+
     readVal >>= 20;
     pico9918_status_read_reconcile_impl(readVal >> 8, readVal);
   }

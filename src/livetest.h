@@ -50,6 +50,7 @@ typedef struct
   uint32_t skipped;                                      ///< lines core 1 dropped, armed or not; host clears both
   uint32_t skippedRows[(LIVE_TEST_ROWS + 31) / 32];      ///< which rows those were
   uint8_t lineTimes[LIVE_TEST_ROWS]; ///< microseconds per row, saturating; an overrunning row shows only here
+  uint16_t rowPalette[LIVE_TEST_ROWS][5]; ///< entries 0, 15, 16, 31 and 47 of the palette each row was converted with
 } LiveTestCapture;
 
 /** \brief the one capture buffer, which the host finds by symbol */

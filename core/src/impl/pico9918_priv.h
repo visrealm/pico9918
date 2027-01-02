@@ -1035,13 +1035,13 @@ PICO9918_INLINE void pico9918_frame_reset_int_impl(PICO9918_INST_ONLY_ARG)
  * starts that core - pico9918's src/palette.c. A library entry point for it would put a
  * boot-time call in this RAM-resident TU to save a host two lines, and the scanline path
  * pays for what lands here. */
-extern PICO9918_PALETTE_LUT_T pico9918_palette_lut[256];
+extern PICO9918_PALETTE_LUT_T __aligned(4) pico9918_palette_lut[256];
 
 #if !PICO9918_SINGLE_INSTANCE
 extern const pico9918_t* pico9918_palette_owner;
 #endif
 
-void pico9918_palette_regenerate(PICO9918_INST_ONLY_ARG);
+void pico9918_palette_regenerate(PICO9918_INST_ARG bool packedNibbles);
 
 /**
  * \brief apply the config block's VDP-side effects: registers 50 and 30, the

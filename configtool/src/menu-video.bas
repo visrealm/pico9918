@@ -64,12 +64,9 @@ videoMenu: PROCEDURE
                 VDP_CONFIG(vdpOptId) = currentValueIndex
             END IF
 
-            SELECT CASE vdpOptId
-                CASE PICO9918_CONF_CRT_SCANLINES
-                    VDP_REG(50) = currentValueIndex * $04
-                CASE PICO9918_CONF_SCANLINE_SPRITES
-                    VDP_REG(30) = pow2(currentValueIndex + 2)
-            END SELECT
+            ' TRAP: SELECT CASE on a byte compares a stale low byte in CVBasic's TI-99 output
+            IF vdpOptId = PICO9918_CONF_CRT_SCANLINES THEN VDP_REG(50) = currentValueIndex * $04
+            IF vdpOptId = PICO9918_CONF_SCANLINE_SPRITES THEN VDP_REG(30) = pow2(currentValueIndex + 2)
 
             IF vdpOptId = CONF_MENU_CANCEL THEN EXIT WHILE
             GOSUB delay

@@ -10,9 +10,29 @@ What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
+## v1.3.2 - 2027-01-02
+
+Fixes missing lines and band colours in some F18A software, and cut-short status reads on an
+SC-3000.
+
+### Fixed
+
+* A palette change made by a GPU program that the horizontal trigger wakes now colours the line it
+  was woken on, as on the F18A, instead of the line after. The Blackwood Mansion showed the first
+  line of every eight in the previous band's colours.
+* The horizontal interrupt (R19) fires as its line starts rather than once the line has been drawn,
+  and also fires on lines below the picture.
+* Scrolled tile layers, and ECM tiles drawn over sprites, render faster, so busy 30-row ECM3 screens
+  drop fewer lines on the original PICO9918. Ghosts 'n Goblins lost one or two near the bottom.
+* Reading the status register releases `/INT` once the read has finished rather than during it. On an
+  SC-3000 the release could cut the read short, which upset OutRun.
+* In the TI-99/4A configurator, CRT scanlines and the scanline sprite limit take effect as they are
+  changed rather than only once saved.
+
 ## v1.3.1 - 2026-12-30
 
-Host bus fixes for machines that v1.3.0 read or wrote unreliably.
+Fixes corrupted graphics on some machines, and brings host bus timing closer to the original
+TMS9918A.
 
 ### Fixed
 
@@ -33,8 +53,8 @@ Host bus fixes for machines that v1.3.0 read or wrote unreliably.
 * A register write whose second byte has bit 6 set is no longer ignored, as on the original TMS9918A
   and the F18A. Treasure of Tarmin on the TI-99/4A sets its registers this way, and its title screen
   was garbled.
-* With four sprites on a line and no fifth, status register 0 names the sprite the scan stopped at,
-  as the original TMS9918A does.
+* With the scanline sprite limit at 4 and no fifth sprite, status register 0 names the sprite where
+  the scan stopped, as the original TMS9918A does.
 * The splash shows the patch version rather than v1.3.0.
 
 ### Changed

@@ -47,6 +47,7 @@ int __in_flash_func(roundflt)(float x)
 #define SYNC_SM 0       // vga sync state machine index
 #define RGB_SM  1       // vga rgb state machine index
 
+#define LINE_BEFORE_FIRST   0x0fff // a scanline request that only draws line 0 ahead
 #define FRONT_PORCH_MSG     0x20000000
 #define END_OF_SCANLINE_MSG 0x40000000
 #define END_OF_FRAME_MSG    0x80000000
@@ -379,7 +380,11 @@ static void __isr __time_critical_func(dmaIrqHandler)(void)
       {
         // Back porch
         dma_channel_set_read_addr(syncDmaChan, syncDataPorch, true);
-        if (currentLine + 2 == porchEnd)
+        if (currentLine + 4 == porchEnd)
+        {
+          multicore_fifo_push_timeout_us((uint32_t)(currentField << 12) | LINE_BEFORE_FIRST, 0);
+        }
+        else if (currentLine + 2 == porchEnd)
         {
           multicore_fifo_push_timeout_us((uint32_t)(currentField << 12) | 0, 0);
           multicore_fifo_push_timeout_us((uint32_t)(currentField << 12) | 1, 0);
@@ -427,7 +432,12 @@ static void __isr __time_critical_func(dmaIrqHandler)(void)
       else if (currentLine < (vgaParams.params.vSyncParams.syncPixels + vgaParams.params.vSyncParams.backPorchPixels))
       {
         dma_channel_set_read_addr(syncDmaChan, syncDataPorch, true);
-        if (currentLine + 2 == (vgaParams.params.vSyncParams.syncPixels + vgaParams.params.vSyncParams.backPorchPixels))
+        const int activeStart = vgaParams.params.vSyncParams.syncPixels + vgaParams.params.vSyncParams.backPorchPixels;
+        if (currentLine + 4 == activeStart)
+        {
+          multicore_fifo_push_timeout_us(LINE_BEFORE_FIRST, 0);
+        }
+        else if (currentLine + 2 == activeStart)
         {
           multicore_fifo_push_timeout_us(0, 0);
           multicore_fifo_push_timeout_us(1, 0);

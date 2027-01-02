@@ -82,6 +82,8 @@ Wanted, but not assigned to a version.
 
 * Extract the VGA driver into a standalone repository shared with `pico-56`, which currently
   carries a diverged fork.
+* Full configurator ROM for the SG-1000 and SC-3000, carrying the firmware as the ColecoVision and
+  MSX ones do. SD-1000-VR runs ROMs that large, so it can be tested on real hardware.
 * Lite (settings-only) configurator ROM for the CreatiVision, which needs to fit a 16 KB
   cartridge.
 * S15 reconstructs each register from the bits the F18A stores, rather than returning the
