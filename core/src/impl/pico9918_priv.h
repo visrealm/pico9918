@@ -621,9 +621,11 @@ PICO9918_INLINE void pico9918_active_base_impl(PICO9918_INST_ONLY_ARG)
 /** \brief a base other than the TMS9918A answers, which is the one test the TMS9918A path pays */
 #define PICO9918_BASE_ACTIVE(T) ((T)->activeBase != PICO9918_BASE_TMS9918)
 
+/** \brief a 4-bit mask as a word of byte masks, its top bit in byte 0 */
+extern uint32_t __aligned(4) pico9918_nibble_mask[16];
+
 void pico9918_sms_write_ctrl(PICO9918_INST_ARG uint8_t data);
 void pico9918_sms_write_cram(PICO9918_INST_ARG uint8_t data);
-void pico9918_sms_status_read(PICO9918_INST_ARG uint8_t value);
 void pico9918_sms_reset(PICO9918_INST_ONLY_ARG);
 int pico9918_sms_lines(PICO9918_INST_ONLY_ARG);
 void pico9918_sms_line_start(PICO9918_INST_ARG uint32_t line);
@@ -833,7 +835,10 @@ PICO9918_INLINE_HOT void pico9918_status_read_core(PICO9918_INST_ARG uint8_t rea
     if (readVal & PICO9918_SR0_5S)    // Was 5th Sprite flag set?
       tms9918->frameStatus |= 0x1f;   // Set sprite number to 31
     TMS_STATUS(tms9918, PICO9918_SR_STATUS) = tms9918->frameStatus;
-    if ((readVal & PICO9918_SR0_INT) == 0) return; // frame source untouched
+#if PICO9918_SMS_BASE
+    if (!PICO9918_SMS_ACTIVE(tms9918)) /* whose line flag went with the read */
+#endif
+      if ((readVal & PICO9918_SR0_INT) == 0) return; // frame source untouched
   }
   else if (readReg == PICO9918_SR_IDENT && (readVal & PICO9918_SR1_HF))
   {
@@ -864,13 +869,18 @@ PICO9918_INLINE_HOT void pico9918_status_read_reconcile_impl(PICO9918_INST_ARG u
 #if PICO9918_SMS_BASE
   if (PICO9918_SMS_ACTIVE(tms9918))
   {
-    pico9918_sms_status_read(PICO9918_INST readVal);
-    return;
+    /* both interrupts clear, and colour RAM stays selected */
+    tms9918->regWriteStage = 0;
+    TMS_STATUS(tms9918, PICO9918_SR_IDENT) &= (uint8_t)~PICO9918_SR1_HF;
+    readReg = PICO9918_SR_STATUS;
   }
+  else
 #endif
-  pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
+  {
+    pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
 
-  if (!pico9918_status_select_active(PICO9918_INST_ONLY)) readReg = 0;
+    if (!pico9918_status_select_active(PICO9918_INST_ONLY)) readReg = 0;
+  }
 
   pico9918_status_read_core(PICO9918_INST readReg, readVal);
 #if PICO9918_V9938_BASE
@@ -909,7 +919,7 @@ PICO9918_INLINE uint8_t pico9918_read_status_impl(PICO9918_INST_ONLY_ARG)
   if (PICO9918_SMS_ACTIVE(tms9918))
   {
     const uint8_t smsVal = TMS_STATUS(tms9918, PICO9918_SR_STATUS);
-    pico9918_sms_status_read(PICO9918_INST smsVal);
+    pico9918_status_read_reconcile_impl(PICO9918_INST PICO9918_SR_STATUS, smsVal);
     return smsVal;
   }
 #endif
