@@ -60,9 +60,34 @@ IntString hwVerStr  = {0};
 IntString fwVerStr  = {0};
 IntString outputStr = {0};
 
+static const IntString baseNames[] = {
+  {.digits = "TMS9918A"}, {.digits = "V9938"}, {.digits = "V9958"}, {.digits = "SMS"}};
+static const IntString f18aNames[] = {{.digits = "LOCKED"}, {.digits = "ACTIVE"}};
+
+typedef struct
+{
+  const char* label;
+  const IntString* value;
+  const char* units;
+} DiagRow;
+
+enum
+{
+  CONFIG_OUTPUT_ROW = 3,
+  CONFIG_BASE_ROW,
+  CONFIG_F18A_ROW
+};
+
 /* host-pushed OUTPUT row units ("@60" / "@50"); the driver encoding is host
    policy, so the label arrives rather than being derived here */
-static const char* outputUnitsStr = "";
+static DiagRow configDiags[] = {
+  {"HWVER :", &hwVerStr, ""},
+  {"FWVER :", &fwVerStr, ""},
+  {"CLOCK :", &clockMhzStr, "MHZ"},
+  {"OUTPUT:", &outputStr, ""},
+  {"BASE  :", baseNames, ""},
+  {"F18A  :", f18aNames, ""},
+};
 
 IntString nameTabStr    = {0};
 IntString colorTabStr   = {0};
@@ -263,7 +288,7 @@ void pico9918_diag_set_output_name(const char* name, const char* units)
     outputStr.start                                = 0;
   }
 
-  if (units) outputUnitsStr = units;
+  if (units) configDiags[CONFIG_OUTPUT_ROW].units = units;
 }
 
 const char* modeNames[] = {
@@ -372,6 +397,8 @@ void pico9918_diag_update(PICO9918_INST_ARG uint32_t frameCount)
     }
   }
 
+  configDiags[CONFIG_F18A_ROW].value = &f18aNames[PICO9918_UNLOCKED(tms9918) ? 1 : 0];
+
   if (tms9918->config[PICO9918_CONF_DIAG_ADDRESS])
   {
     if (phase == 2)
@@ -459,7 +486,8 @@ PICO9918_INLINE int renderRow(uint16_t row, const char* text, uint16_t x, PICO99
  * PICO9918_INLINE, not a bare `inline`: there is no external definition of this
  * anywhere, so a plain C99 inline makes a desktop -O0 build emit calls to a symbol
  * that does not exist. TU-local - nothing outside this file names it. */
-PICO9918_INLINE int renderNum(uint16_t row, IntString* str, uint16_t x, PICO9918_PIXEL_T fg, PICO9918_PIXEL_T* pixels)
+PICO9918_INLINE int renderNum(uint16_t row, const IntString* str, uint16_t x, PICO9918_PIXEL_T fg,
+                              PICO9918_PIXEL_T* pixels)
 {
   return renderRow(row, str->digits + str->start, x, fg, pixels);
 }
@@ -519,153 +547,62 @@ static const uint8_t extReg[] = {10, 11, 15, 19, 24, 25, 26, 27, 28, 29, 30, 31,
 
 const uint32_t leftXPos = 2;
 
-static void renderLeft(const char* label, IntString* val, const char* units, uint16_t row,
-                       PICO9918_PIXEL_T* pixels)
+static void renderLeft(const DiagRow* diag, uint16_t row, PICO9918_PIXEL_T* pixels)
 {
   uint32_t xPos = leftXPos;
-  xPos          = renderRow(row, label, xPos, labelColor, pixels);
-  xPos          = renderNum(row, val, xPos, valueColor, pixels);
-  xPos          = renderRow(row, units, xPos, unitsColor, pixels);
+  xPos          = renderRow(row, diag->label, xPos, labelColor, pixels);
+  xPos          = renderNum(row, diag->value, xPos, valueColor, pixels);
+  xPos          = renderRow(row, diag->units, xPos, unitsColor, pixels);
   xPos          = backgroundPixels(xPos, 96 - xPos, pixels);
 }
 
-static void diagHwVer(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("HWVER :", &hwVerStr, "", row, pixels);
-}
-
-static void diagFwVer(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("FWVER :", &fwVerStr, "", row, pixels);
-}
-
-static void diagRenderTime(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("FRAME :", &frameTimeStr, "&S", row, pixels);
-}
-
-static void diagScanlineRenderTime(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("RENDER:", &renderTimePerScanlineStr, "US", row, pixels);
-}
-
-static void diagGpuTime(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("GPU   :", &gpuPctStr, "%", row, pixels);
-}
-
+static const DiagRow performanceDiags[] = {
+  {"FRAME :", &frameTimeStr, "&S"},
+  {"RENDER:", &renderTimePerScanlineStr, "US"},
+  {"FPS   :", &fpsStr, "FPS"},
+  {"GPU   :", &gpuPctStr, "%"},
 #if PICO9918_V9938_BASE
-static void diagCmdTime(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("CMD   :", &cmdPctStr, "%", row, pixels);
-}
-#endif
-
-#if PICO9918_DIAG_GPU_FRAME_COUNTER
-static void diagGpuFrames(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("GPU FR:", &gpuFrameStr, "", row, pixels);
-}
-#endif
-
-static void diagFPS(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("FPS   :", &fpsStr, "FPS", row, pixels);
-}
-
-static void diagTemp(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("TEMP  :", &temperatureStr, "^C", row, pixels);
-}
-
-static void diagOutput(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("OUTPUT:", &outputStr, outputUnitsStr, row, pixels);
-}
-
-static void diagClock(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("CLOCK :", &clockMhzStr, "MHZ", row, pixels);
-}
-
-static void diagNameTab(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("NAME  :>", &nameTabStr, "", row, pixels);
-}
-
-static void diagColorTab(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("COLOR :>", &colorTabStr, "", row, pixels);
-}
-
-static void diagPattTab(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("PATT  :>", &pattTabStr, "", row, pixels);
-}
-
-static void diagSprAttrTab(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("SP ATR:>", &sprAttTabStr, "", row, pixels);
-}
-
-static void diagSprPattTab(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("SP PAT:>", &sprPattTabStr, "", row, pixels);
-}
-
-static void diagMode(uint16_t row, PICO9918_PIXEL_T* pixels)
-{
-  renderLeft("MODE  :", &modeStr, "", row, pixels);
-}
-
-typedef void (*DiagPtr)(uint16_t, PICO9918_PIXEL_T*);
-
-static DiagPtr const configDiags[] = {&diagHwVer, &diagFwVer, &diagClock, &diagOutput};
-
-static DiagPtr const performanceDiags[] = {&diagRenderTime,
-                                           &diagScanlineRenderTime,
-                                           &diagFPS,
-                                           &diagGpuTime,
-#if PICO9918_V9938_BASE
-                                           &diagCmdTime,
+  {"CMD   :", &cmdPctStr, "%"},
 #endif
 #if PICO9918_DIAG_GPU_FRAME_COUNTER
-                                           &diagGpuFrames,
+  {"GPU FR:", &gpuFrameStr, ""},
 #endif
-                                           &diagTemp};
+  {"TEMP  :", &temperatureStr, "^C"},
+};
 
-static DiagPtr const addressDiags[] = {&diagMode,    &diagNameTab,    &diagColorTab,
-                                       &diagPattTab, &diagSprAttrTab, &diagSprPattTab};
+static const DiagRow addressDiags[] = {
+  {"MODE  :", &modeStr, ""},
+  {"NAME  :>", &nameTabStr, ""},
+  {"COLOR :>", &colorTabStr, ""},
+  {"PATT  :>", &pattTabStr, ""},
+  {"SP ATR:>", &sprAttTabStr, ""},
+  {"SP PAT:>", &sprPattTabStr, ""},
+};
+
+#define ROW_COUNT(ROWS) ((int)(sizeof(ROWS) / sizeof(ROWS[0])))
 
 /* every row any group can claim, plus the blank one each leaves after it */
-static DiagPtr leftDiags[sizeof(configDiags) / sizeof(configDiags[0]) +
-                         sizeof(performanceDiags) / sizeof(performanceDiags[0]) +
-                         sizeof(addressDiags) / sizeof(addressDiags[0]) + 3] = {0};
-static int leftDiagRows                                                      = 0;
+static const DiagRow* leftDiags[ROW_COUNT(configDiags) + ROW_COUNT(performanceDiags) + ROW_COUNT(addressDiags) + 3];
+static int leftDiagRows = 0;
+
+static PICO9918_NOINLINE void addRows(const DiagRow* rows, int count)
+{
+  while (count--) leftDiags[leftDiagRows++] = rows++;
+  leftDiags[leftDiagRows++] = NULL;
+}
 
 void pico9918_diag_config_updated(PICO9918_INST_ONLY_ARG)
 {
-  memset(leftDiags, 0, sizeof(leftDiags));
-
   leftDiagRows = 0;
 
   if (tms9918->config[PICO9918_CONF_DIAG_CONFIG])
   {
-    for (int j = 0; j < sizeof(configDiags) / sizeof(void*); ++j) leftDiags[leftDiagRows++] = configDiags[j];
-    leftDiagRows++;
+    configDiags[CONFIG_BASE_ROW].value = &baseNames[tms9918->vdpBase];
+    addRows(configDiags, ROW_COUNT(configDiags) - (tms9918->config[PICO9918_CONF_F18A_MODE] == PICO9918_F18A_BLOCK));
   }
 
-  if (tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE])
-  {
-    for (int j = 0; j < sizeof(performanceDiags) / sizeof(void*); ++j) leftDiags[leftDiagRows++] = performanceDiags[j];
-    leftDiagRows++;
-  }
-
-  if (tms9918->config[PICO9918_CONF_DIAG_ADDRESS])
-  {
-    for (int j = 0; j < sizeof(addressDiags) / sizeof(void*); ++j) leftDiags[leftDiagRows++] = addressDiags[j];
-    leftDiagRows++;
-  }
+  if (tms9918->config[PICO9918_CONF_DIAG_PERFORMANCE]) addRows(performanceDiags, ROW_COUNT(performanceDiags));
+  if (tms9918->config[PICO9918_CONF_DIAG_ADDRESS]) addRows(addressDiags, ROW_COUNT(addressDiags));
 }
 
 /* two swatches of eight pixels, each followed by a black one, in nine words */
@@ -729,7 +666,7 @@ void pico9918_diag_render_span(PICO9918_INST_ARG uint16_t y, uint32_t vVirtualPi
   // left panels
   if (diagRow < leftDiagRows && leftDiags[diagRow] != NULL)
   {
-    leftDiags[diagRow](row, pixels);
+    renderLeft(leftDiags[diagRow], row, pixels);
   }
 
   // registers

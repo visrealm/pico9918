@@ -56,7 +56,8 @@ TMS9918A. It is selected in the configuration, with the TMS9918A the default.
 
 * Faster scanlines on both boards.
 * The diagnostic overlay has separate `GPU` and `CMD` rows, a one-row palette, and its own setting
-  for the Configuration panel.
+  for the Configuration panel, which also names the base VDP and, unless the F18A mode is Block,
+  whether the F18A is locked or active.
 * With four sprites a line and no fifth, status register 0 names the sprite where the scan stopped,
   as the original TMS9918A does, rather than 0. A board that allows more sprites still reports 0,
   as the F18A does.
