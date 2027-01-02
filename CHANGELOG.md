@@ -37,7 +37,8 @@ TMS9918A. It is selected in the configuration, with the TMS9918A the default.
   line interrupt and sprites, in 192, 224 or 240 lines, beside the TMS9918A modes.
 * A Base VDP row at the top of the configurator's main menu, offering the bases the firmware has.
 * The configurator restarts the PICO9918 itself when a saved setting needs it, such as a new base
-  VDP, so the computer no longer has to be switched off and on.
+  VDP, so the computer no longer has to be switched off and on. It says first that the screen will
+  go blank briefly.
 * The SG-1000 and SC-3000 configurator updates the firmware too. A lite ROM without the firmware fits
   plain 32 KB cartridges.
 * An F18A mode setting. Block refuses the F18A unlock, so software that switches to

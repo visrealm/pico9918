@@ -138,8 +138,9 @@ vdpLoadConfigValues: PROCEDURE
 ' -----------------------------------------------------------------------------
 restartDevice: PROCEDURE
     PRINT AT XY(5, 11), "Restarting PICO9918..."
+    PRINT AT XY(2, 13), "Screen will go blank briefly"
     VDP_ENABLE_INT
-    FOR I = 1 TO 45
+    FOR I = 1 TO 180
         WAIT
     NEXT I
     VDP_DISABLE_INT
