@@ -118,16 +118,16 @@ vdpLoadConfigValues: PROCEDURE
         savedConfigValues(I) = optValue
     NEXT I
 
-    ' the Base VDP row shows only when the firmware reports the V9938. 0xFF is an unwritten byte
+    ' TRAP: v1.x never writes this byte, so it can read back what a later version saved
     VDP_REG(58) = PICO9918_CONF_CAPS
     optValue = VDP_STATUS
     g_mainSkip = 1
     g_canRestart = FALSE
     g_vdpBases = 1
-    IF optValue <> $FF THEN
+    IF verMajor >= 2 AND optValue <> $FF THEN
         g_mainSkip = 1 - (optValue AND 1)
         g_vdpBases = (optValue AND 7) * 2 + 1
-        IF optValue AND 8 THEN g_canRestart = TRUE
+        IF optValue AND $80 THEN g_canRestart = TRUE
     END IF
     VDP_STATUS_REG0
 #endif

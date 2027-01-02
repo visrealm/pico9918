@@ -96,7 +96,6 @@ target_link_libraries(${PROGRAM} PUBLIC
         hardware_pio
         hardware_adc
         hardware_flash
-        hardware_watchdog
         pico9918-vga
         pico9918::core)
 

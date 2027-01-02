@@ -39,6 +39,8 @@ TMS9918A. It is selected in the configuration, with the TMS9918A the default.
 * The configurator restarts the PICO9918 itself when a saved setting needs it, such as a new base
   VDP, so the computer no longer has to be switched off and on. It says first that the screen will
   go blank briefly.
+* A firmware update from v2.0.0 or later restarts the PICO9918 too. An update from anything older still
+  ends by asking for the computer to be switched off and on.
 * The SG-1000 and SC-3000 configurator updates the firmware too. A lite ROM without the firmware fits
   plain 32 KB cartridges.
 * An F18A mode setting. Block refuses the F18A unlock, so software that switches to

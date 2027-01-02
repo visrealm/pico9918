@@ -31,7 +31,8 @@
 #include "tms_bus.h"
 
 #include "hardware/clocks.h"
-#include "hardware/watchdog.h"
+#include "hardware/structs/psm.h"
+#include "hardware/structs/watchdog.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 
@@ -63,7 +64,11 @@ static void configActionCallback(pico9918_t* tms9918, uint8_t* config, uint8_t k
       break;
 
     case PICO9918_CONF_REBOOT:
-      watchdog_reboot(0, 0, 0);
+
+      // TRAP: not watchdog_reboot(), which is in the flash a firmware update has just replaced
+      hw_set_bits(&psm_hw->wdsel, PSM_WDSEL_BITS & ~(PSM_WDSEL_ROSC_BITS | PSM_WDSEL_XOSC_BITS));
+      watchdog_hw->scratch[4] = 0;
+      hw_set_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_TRIGGER_BITS);
       break;
   }
 }

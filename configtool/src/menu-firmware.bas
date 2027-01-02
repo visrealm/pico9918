@@ -269,18 +269,27 @@ firmwareWriteAndVerify: PROCEDURE
 
     BANKSEL(1)
 
-    'PRINT AT XY(5, a_popupTop), "Firmware write "
-    IF STATUS THEN
-     '   PRINT "success"
-        rebootNeeded = TRUE
-        GOSUB successMessage
-    ELSE
-      '  PRINT "failed"
+    IF STATUS = 0 THEN
         GOSUB failedMessage
+        GOSUB waitForInput
+        RETURN
     END IF
 
+    PRINT AT XY(0, MENU_HELP_ROW), " Firmware written. Press any key"
     GOSUB waitForInput
+    GOSUB clearScreen
 
+    g_restart = g_canRestart
+    IF g_restart THEN RETURN
+
+    DRAW_TITLE("UPDATE COMPLETE")
+    PRINT AT XY(2, MENU_TITLE_ROW + 4), "Turn the computer off and on"
+    PRINT AT XY(2, MENU_TITLE_ROW + 5), "to start the new firmware."
+    PRINT AT XY(0, MENU_HELP_ROW), "                                "
+
+    WHILE 1
+        WAIT
+    WEND
     END
 
 uf2Header:

@@ -38,27 +38,23 @@ checkFirmwareVersion: PROCEDURE
 #if HAS_FIRMWARE
     PRINT AT XY(2, MENU_TITLE_ROW + 9), "Updating firmware now..."
 
-    rebootNeeded = FALSE
-    WHILE rebootNeeded = FALSE
+    ' a successful update restarts the board or stops and asks for the power switch
+    WHILE g_restart = FALSE
         GOSUB clearScreen
         g_menuTopRow = MENU_TITLE_ROW + 3   ' firmwareMenu reads this for status text
         SET_MENU(MENU_ID_FIRMWARE)
         GOSUB firmwareMenu
     WEND
 
-    GOSUB clearScreen
-    DRAW_TITLE("REBOOT REQUIRED")
-    PRINT AT XY(2, MENU_TITLE_ROW + 4), "Power cycle the host to load"
-    PRINT AT XY(2, MENU_TITLE_ROW + 5), "the updated firmware."
 #else
     PRINT AT XY(2, MENU_TITLE_ROW + 9), "Update via USB:"
     PRINT AT XY(2, MENU_TITLE_ROW + 10), "github.com/visrealm/pico9918"
     VDP_ENABLE_INT
-#endif
 
     WHILE 1
         WAIT
     WEND
+#endif
     END
 
 

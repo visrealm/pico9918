@@ -231,7 +231,7 @@ main: PROCEDURE
 
         GOSUB checkFirmwareVersion  ' halt or force update if firmware is too old
 
-        GOSUB checkPendingDisplayChange  ' prompt if a display change is awaiting confirmation
+        IF g_restart = FALSE THEN GOSUB checkPendingDisplayChange  ' prompt if a display change is awaiting confirmation
 
         GOSUB applyConfigValues
 
