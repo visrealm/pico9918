@@ -12,9 +12,9 @@ Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO
 
 ## v2.0.0 - unreleased
 
-Not released yet; alpha 3 is the newest pre-release. A second VDP underneath the F18A: the board can
-be a Yamaha V9938 instead of a TMS9918A, selected in the configuration, with the TMS9918A the
-default. One firmware image carries both.
+Not released yet; alpha 3 is the newest pre-release. A choice of VDP underneath the F18A: the board
+can be a Yamaha V9938, a Sega Master System VDP or, on the PICO9918 PRO, a Yamaha V9958 instead of a
+TMS9918A. It is selected in the configuration, with the TMS9918A the default.
 
 ### Added
 
@@ -31,7 +31,15 @@ default. One firmware image carries both.
 * The line interrupt on R#19, and the V9938 status registers S#0 to S#9.
 * The F18A unlock still works with the V9938 selected, so F18A software and the configurator keep
   working.
-* A Base VDP row at the top of the configurator's main menu, shown when the firmware has the V9938.
+* The V9958 as a selectable base on the PICO9918 PRO: the V9938 plus horizontal scroll (R#25 to R#27),
+  commands in every screen mode, and the YJK and YAE colour modes.
+* The Sega Master System VDP (315-5246) as a selectable base: Mode 4 with its own palette, scrolling,
+  line interrupt and sprites, in 192, 224 or 240 lines, beside the TMS9918A modes.
+* A Base VDP row at the top of the configurator's main menu, offering the bases the firmware has.
+* The configurator restarts the PICO9918 itself when a saved setting needs it, such as a new base
+  VDP, so the computer no longer has to be switched off and on.
+* The SG-1000 and SC-3000 configurator updates the firmware too. A lite ROM without the firmware fits
+  plain 32 KB cartridges.
 * An F18A mode setting. Block refuses the F18A unlock, so software that switches to
   F18A features whenever it finds them shows its standard mode. The configurator still reaches the
   board by writing `0x99` to R57 before the unlock; configurators older than v2.0.0 cannot.
@@ -61,6 +69,8 @@ default. One firmware image carries both.
 * Reading port 2 or 3 returns what a read of port 0 or 1 would.
 * Commands run at a real V9938's measured average speed, not cycle by cycle, so software that times
   them against the raster will see small differences.
+* YJK pictures show four bits a channel, dithered, rather than the V9958's five.
+* The Sega Master System base has no V or H counter, so software that reads them will not work.
 
 ## v1.3.2 - 2027-01-02
 
