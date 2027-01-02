@@ -21,6 +21,10 @@
 
 #if PICO9918_V9938_BASE
 
+#if PICO9918_V9958_BASE && __ARM_FEATURE_SIMD32
+#include <arm_acle.h>
+#endif
+
 /** \brief the display mode M1-M5 select; the TMS9918A's own modes keep their renderers */
 pico9918_mode_t pico9918_v9938_mode(PICO9918_INST_ONLY_ARG)
 {
@@ -145,52 +149,65 @@ static void __time_critical_func(bitmapRun)(pico9918_mode_t mode, const uint8_t*
 /** \brief a line byte showing the YJK colour beside it rather than a palette entry */
 #define YJK_MARK 0x10
 
-static uint32_t yjkLine[TMS9918_PIXELS_X];
+/** \brief the line's YJK colours, with room for R#27 to push the last dots off the end */
+static uint32_t yjkLine[TMS9918_PIXELS_X + 8];
 static bool yjkPending;
-static PICO9918_PIXEL_T yjkR[2][96], yjkG[2][96], yjkB[2][96];
 
-/** \brief each channel's pixel bits for a YJK sum, -32 to 63: 5 bits to the output's 4, the lost bit
- *         dithered by dot and line parity */
-static void yjkTables(void)
+#if __ARM_FEATURE_SIMD32
+#define ADD_SAT8 __uqadd8
+#define SUB_SAT8 __uqsub8
+#else
+/** \brief four bytes added to four, each stopping at 255 */
+static inline uint32_t addSat8(uint32_t a, uint32_t b)
 {
-  for (int d = 0; d < 2; ++d)
-    for (int i = 0; i < 96; ++i)
-    {
-      const int v      = i - 32;
-      const int c5     = v < 0 ? 0 : v > 31 ? 31 : v;
-      const uint16_t c = (uint16_t)((c5 + d > 31 ? 31 : c5 + d) >> 1);
-      yjkR[d][i]       = PICO9918_PIXEL_FROM_RGB12(c);
-      yjkG[d][i]       = PICO9918_PIXEL_FROM_RGB12(c << 12);
-      yjkB[d][i]       = PICO9918_PIXEL_FROM_RGB12(c << 8);
-    }
+  const uint32_t sum   = ((a & 0x7F7F7F7Fu) + (b & 0x7F7F7F7Fu)) ^ ((a ^ b) & 0x80808080u);
+  const uint32_t carry = ((a & b) | ((a | b) & ~sum)) & 0x80808080u;
+  return sum | ((carry >> 7) * 0xFF);
+}
+#define ADD_SAT8(A, B) addSat8(A, B)
+#define SUB_SAT8(A, B) (~addSat8(~(A), B))
+#endif
+
+/** \brief four dots of a channel, \p c plus \p v in quarter steps clamped to 0-31, as the output's 4 bits.
+ *         TRAP: the 0x80 in \p dither's bytes is what stops the sum at 31 */
+static inline uint32_t yjkChannel(uint32_t c, int v, uint32_t dither)
+{
+  const uint32_t each = 0x01010101u;
+  const uint32_t sum  = (v < 0) ? SUB_SAT8(c, (uint32_t)-v * each) : ADD_SAT8(c, (uint32_t)v * each);
+  return (ADD_SAT8(sum, dither) >> 3) & 0x0F0F0F0Fu;
 }
 
 /** \brief G7 as YJK: four dots share J and K; with \p yae an A dot is a palette entry instead */
-static void lineYJK(const uint8_t* even, uint8_t* pixels, uint32_t* out, uint32_t n, bool yae, uint32_t odd0)
+static void __time_critical_func(lineYJK)(const uint8_t* even, uint8_t* pixels, uint32_t* out, uint32_t n,
+                                          bool yae, uint32_t odd0)
 {
-  const uint8_t* odd  = even + 0x10000;
-  const uint8_t yMask = yae ? 0xF0 : 0xF8;
+  const uint8_t* const odd = even + 0x10000;
+  const uint32_t yMask     = yae ? 0x78787878u : 0x7C7C7C7Cu;
+  const uint32_t aMask     = yae ? 0x01010101u : 0;
+  const uint32_t dither    = odd0 ? 0x80848084u : 0x84808480u;
+  uint32_t* marks          = (uint32_t*)pixels;
 
-  for (uint32_t i = 0; i < n; i += 2)
+  for (uint32_t i = 0; i < n; i += 2, out += 4)
   {
-    const uint8_t d[4] = {even[i], odd[i], even[i + 1], odd[i + 1]};
-    const int k        = (((d[0] & 7) | ((d[1] & 7) << 3)) ^ 32) - 32;
-    const int j        = (((d[2] & 7) | ((d[3] & 7) << 3)) ^ 32) - 32;
-    const int bjk      = 2 - 2 * j - k;
+    const uint32_t d = even[i] | ((uint32_t)odd[i] << 8) | ((uint32_t)even[i + 1] << 16) |
+                       ((uint32_t)odd[i + 1] << 24);
+    const int k      = (int)(((d & 7) | ((d >> 5) & 0x38)) ^ 32) - 32;
+    const int j      = (int)((((d >> 16) & 7) | ((d >> 21) & 0x38)) ^ 32) - 32;
+    const uint32_t y = (d >> 1) & yMask;
+    const uint32_t a = ((d >> 3) & aMask) * 0xFF;
 
-    for (uint32_t q = 0; q < 4; ++q)
-    {
-      if (yae && (d[q] & 8))
-      {
-        pixels[2 * i + q] = d[q] >> 4;
-        continue;
-      }
-      const int y       = (d[q] & yMask) >> 3;
-      const uint32_t t  = (q ^ odd0) & 1;
-      pixels[2 * i + q] = YJK_MARK;
-      out[2 * i + q] =
-        PICO9918_PIXEL_PAIR(yjkR[t][y + j + 32] | yjkG[t][y + k + 32] | yjkB[t][((5 * y + bjk) >> 2) + 32]);
-    }
+    *marks++ = (YJK_MARK * 0x01010101u & ~a) | ((d >> 4) & 0x0F0F0F0Fu & a);
+
+    const uint32_t r  = yjkChannel(y, j * 4, dither);
+    const uint32_t gb = (yjkChannel(y, k * 4, dither) << 4) | yjkChannel(y + (y >> 2), 2 - 2 * j - k, dither);
+
+    /* 0xGB0R, dots 0 and 2 then 1 and 3 */
+    const uint32_t p02 = PICO9918_PIXEL_FROM_RGB12_PAIR((r & 0x00FF00FFu) | ((gb & 0x00FF00FFu) << 8));
+    const uint32_t p13 = PICO9918_PIXEL_FROM_RGB12_PAIR(((r >> 8) & 0x00FF00FFu) | (gb & 0xFF00FF00u));
+    out[0]             = PICO9918_PIXEL_PAIR(PICO9918_LOW16(p02));
+    out[1]             = PICO9918_PIXEL_PAIR(PICO9918_LOW16(p13));
+    out[2]             = PICO9918_PIXEL_PAIR(p02 >> 16);
+    out[3]             = PICO9918_PIXEL_PAIR(p13 >> 16);
   }
 }
 
@@ -204,8 +221,14 @@ bool pico9918_v9958_yjk(PICO9918_INST_ONLY_ARG)
 void __time_critical_func(pico9918_v9958_yjk_expand)(uint32_t* dst, const uint8_t* src)
 {
   yjkPending = false;
-  for (uint32_t i = 0; i < TMS9918_PIXELS_X; ++i)
-    dst[i] = (src[i] == YJK_MARK) ? yjkLine[i] : pico9918_palette_lut[src[i]];
+  for (uint32_t i = 0; i < TMS9918_PIXELS_X; i += 4)
+  {
+    if (*(const uint32_t*)(src + i) == YJK_MARK * 0x01010101u)
+      for (uint32_t q = i; q < i + 4; ++q) dst[q] = yjkLine[q];
+    else
+      for (uint32_t q = i; q < i + 4; ++q)
+        dst[q] = (src[q] == YJK_MARK) ? yjkLine[q] : pico9918_palette_lut[src[q]];
+  }
 }
 #endif
 
@@ -233,32 +256,27 @@ void __time_critical_func(pico9918_v9938_bitmap_line)(PICO9918_INST_ARG uint32_t
   }
 
 #if PICO9918_V9958_BASE
-  const uint8_t r26  = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_HI);
+  const uint8_t r25    = TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL);
+  const uint8_t r26    = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_HI);
   const uint32_t skip  = (r26 & 0x1F) << 2;
-  const uint32_t even  = line & ((TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_SP2) ? ~0x100u : ~0u);
+  const uint32_t even  = (r25 & PICO9918_V9958_R25_SP2) ? line & ~0x100u : line;
   const uint32_t left  = (r26 & 0x20) ? line : even;
   const uint32_t right = (r26 & 0x20) ? even : line;
-  const uint8_t r25    = TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL);
 
   yjkPending = mode == TMS_MODE_V9938_G7 && (r25 & PICO9918_V9958_R25_YJK);
   if (yjkPending)
   {
-    static bool tablesReady;
-    if (!tablesReady) yjkTables();
-    tablesReady = true;
-
     const bool yae = r25 & PICO9918_V9958_R25_YAE;
-    if (!transparent) pico9918_palette_lut[0] = PICO9918_PIXEL_PAIR(PICO9918_PIXEL_FROM_RGB12(PICO9918_PRAM(tms9918)[0]));
-    lineYJK(vram + (left << 7) + skip, pixels, yjkLine, 128 - skip, yae, y & 1);
-    if (skip) lineYJK(vram + (right << 7), pixels + 2 * (128 - skip), yjkLine + 2 * (128 - skip), skip, yae, y & 1);
+    if (!transparent)
+      pico9918_palette_lut[0] = PICO9918_PIXEL_PAIR(PICO9918_PIXEL_FROM_RGB12(PICO9918_PRAM(tms9918)[0]));
+    const uint32_t low  = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_LO);
+    const uint32_t edge = pico9918_v9938_border(PICO9918_INST_ONLY);
+    for (uint32_t i = 0; i < low; ++i) yjkLine[i] = edge;
 
-    const uint32_t low = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_LO);
-    if (low)
-    {
-      const uint32_t edge = pico9918_v9938_border(PICO9918_INST_ONLY);
-      for (uint32_t i = TMS9918_PIXELS_X; i-- > low;) yjkLine[i] = yjkLine[i - low];
-      for (uint32_t i = 0; i < low; ++i) yjkLine[i] = edge;
-    }
+    uint32_t* const out  = yjkLine + low;
+    const uint32_t split = 2 * (128 - skip);
+    lineYJK(vram + (left << 7) + skip, pixels, out, 128 - skip, yae, y & 1);
+    if (skip) lineYJK(vram + (right << 7), pixels + split, out + split, skip, yae, y & 1);
   }
   else
   {
