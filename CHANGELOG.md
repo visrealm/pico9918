@@ -10,9 +10,10 @@ What is planned beyond the newest entry below is in [ROADMAP.md](ROADMAP.md).
 Current firmware works on every official board: v0.3, v0.4 through v1.3, and PRO v2.0. A single
 `.uf2` has carried both the RP2040 and RP2350 images since v1.1.0.
 
-## v1.3.2
+## v1.3.2 - 2027-01-02
 
-Not released yet; beta 1 is in preparation.
+Fixes missing lines and band colours in some F18A software, and cut-short status reads on an
+SC-3000.
 
 ### Fixed
 
@@ -25,6 +26,8 @@ Not released yet; beta 1 is in preparation.
   drop fewer lines on the original PICO9918. Ghosts 'n Goblins lost one or two near the bottom.
 * Reading the status register releases `/INT` once the read has finished rather than during it. On an
   SC-3000 the release could cut the read short, which upset OutRun.
+* In the TI-99/4A configurator, CRT scanlines and the scanline sprite limit take effect as they are
+  changed rather than only once saved.
 
 ## v1.3.1 - 2026-12-30
 
