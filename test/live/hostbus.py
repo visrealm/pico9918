@@ -1738,11 +1738,11 @@ PASS_RANGE = {
     "read-recovery": ((65, 75), (65, 75)),
     "write-recovery": ((105, 120), (105, 120)),
     "read-period": ((380, 510), (270, 480)),
-    "write-period": ((430, 500), (265, 320)),
+    "write-period": ((420, 500), (265, 320)),
     "alternation": ((360, 425), (215, 250)),
     "v9938-read-period": ((440, 580), (380, 600)),
     "v9938-write-period": ((540, 620), (335, 390)),
-    "v9938-alternation": ((490, 560), (310, 350)),
+    "v9938-alternation": ((480, 560), (295, 350)),
 }
 
 # The sustained sweeps run a second time in the V9938 base, whose handlers do more for

@@ -16,13 +16,14 @@
 # it behaves the same whether the library is the repository root or a directory
 # inside one.
 #
-# Usage: tools/ci.sh <goldens|suite|pixels|gpu|gpucore|v9938|debug|warnings|comments|doxygen|package|multi|tms9918|chip|python>
+# Usage: tools/ci.sh <goldens|suite|pixels|gpu|gpucore|v9938|sms|debug|warnings|comments|doxygen|package|multi|tms9918|chip|python>
 #
 #   goldens   the 18 committed frames, byte-exact
 #   suite     111 scenes, seven properties and two GPU programs, both line widths
 #   pixels    both palette LUT layouts and the scanline geometry, both line widths
 #   gpu       the library-paced GPU, and the arming write it runs a program on
 #   gpucore   the GPU's TMS9900, instruction by instruction, on the portable core
+#   sms       the SMS base: ports, Mode 4 and its interrupt, with the V9938 and alone
 #   debug     the debugger map, span access, registers and GPU controls
 #   warnings  -Wall -Wextra -Werror
 #   comments  in a function body: one line, a table or a tag, and a blank line above
@@ -174,6 +175,23 @@ v9938() {
   build "$OUT-v9938"
   "$(findExe "$OUT-v9938" v9938cmd_test)"
   "$(findExe "$OUT-v9938" v9938spr_test)"
+
+  # the RP2040's image V: the V9938 without the V9958's additions
+  configure "$OUT-v9938-only" "$LIBROOT" -DPICO9918_V9938_BASE=ON -DPICO9918_V9958_BASE=OFF \
+    -DPICO9918_V9938CMD_TEST=ON -DPICO9918_V9938SPR_TEST=ON -DCMAKE_C_FLAGS=-O2
+  build "$OUT-v9938-only"
+  "$(findExe "$OUT-v9938-only" v9938cmd_test)"
+  "$(findExe "$OUT-v9938-only" v9938spr_test)"
+}
+
+# The SMS base beside the V9938, as a board has it, and alone.
+sms() {
+  configure "$OUT-sms" "$LIBROOT" -DPICO9918_V9938_BASE=ON -DPICO9918_SMS_BASE=ON -DPICO9918_SMS_TEST=ON
+  build "$OUT-sms"
+  "$(findExe "$OUT-sms" sms_test)"
+  configure "$OUT-smsonly" "$LIBROOT" -DPICO9918_SMS_BASE=ON -DPICO9918_SMS_TEST=ON
+  build "$OUT-smsonly"
+  "$(findExe "$OUT-smsonly" sms_test)"
 }
 
 # Keep the debug API explicit here even though it is now the host default: this job owns
@@ -402,6 +420,7 @@ config) config ;;
 gpu) gpu ;;
 gpucore) gpucore ;;
 v9938) v9938 ;;
+sms) sms ;;
 debug) debug ;;
 warnings) warnings ;;
 comments) comments ;;
@@ -412,7 +431,7 @@ tms9918) tms9918 ;;
 chip) chip ;;
 python) pythonModule ;;
 *)
-  echo "usage: tools/ci.sh <goldens|suite|pixels|config|gpu|gpucore|v9938|debug|warnings|comments|doxygen|package|multi|tms9918|chip|python>" >&2
+  echo "usage: tools/ci.sh <goldens|suite|pixels|config|gpu|gpucore|v9938|sms|debug|warnings|comments|doxygen|package|multi|tms9918|chip|python>" >&2
   exit 2
   ;;
 esac

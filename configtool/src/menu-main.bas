@@ -144,6 +144,26 @@ highlightMenuRow: PROCEDURE
     DEFINE VRAM #VDP_NAME_TAB + XY(0, MENU_HELP_ROW), 32, VARPTR configMenuData(a_menuIndexToRender * CONF_STRUCT_LEN + CONF_HELP)
     END
 
+' -----------------------------------------------------------------------------
+' step the current row's value, past any base VDP the firmware lacks.
+' Arguments: a_valueStep (1 or 255)
+' -----------------------------------------------------------------------------
+stepValue: PROCEDURE
+    valueChanged = TRUE
+    tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
+    IF tempConfigValuesCount = 0 OR currentOptionIndex >= 200 THEN RETURN
+
+    currentValueIndex = tempConfigValues(currentOptionIndex)
+    WHILE 1
+        currentValueIndex = currentValueIndex + a_valueStep
+        IF currentValueIndex = 255 THEN currentValueIndex = tempConfigValuesCount - 1
+        IF currentValueIndex >= tempConfigValuesCount THEN currentValueIndex = 0
+        IF currentOptionIndex <> PICO9918_CONF_VDP_BASE THEN EXIT WHILE
+        IF g_vdpBases AND pow2(currentValueIndex) THEN EXIT WHILE
+    WEND
+    tempConfigValues(currentOptionIndex) = currentValueIndex
+    END
+
 menuLoop: PROCEDURE
 
     lastMenuIndex = g_currentMenuIndex
@@ -200,30 +220,14 @@ menuLoop: PROCEDURE
         END IF
 
     ' <fire>, <space> or <right> pressed? - next option value
-    ELSEIF NAV(NAV_OK OR NAV_RIGHT) THEN 
-        tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
-        IF tempConfigValuesCount > 0 THEN
-            IF currentOptionIndex < 200 THEN
-                currentValueIndex = tempConfigValues(currentOptionIndex)
-                currentValueIndex = currentValueIndex + 1
-                IF currentValueIndex >= tempConfigValuesCount THEN currentValueIndex = 0
-                tempConfigValues(currentOptionIndex) = currentValueIndex
-            END IF
-        END IF
-        valueChanged = TRUE
+    ELSEIF NAV(NAV_OK OR NAV_RIGHT) THEN
+        a_valueStep = 1
+        GOSUB stepValue
 
     ' <left> pressed - previous option value
-    ELSEIF NAV(NAV_LEFT) THEN 
-        tempConfigValuesCount = MENU_DATA(g_currentMenuIndex, CONF_NUM_VALUES)
-        IF tempConfigValuesCount > 0 THEN
-            IF currentOptionIndex < 200 THEN
-                currentValueIndex = tempConfigValues(currentOptionIndex)
-                currentValueIndex = currentValueIndex - 1
-                IF currentValueIndex >= tempConfigValuesCount THEN currentValueIndex = tempConfigValuesCount - 1
-                tempConfigValues(currentOptionIndex) = currentValueIndex
-            END IF
-        END IF
-        valueChanged = TRUE
+    ELSEIF NAV(NAV_LEFT) THEN
+        a_valueStep = 255
+        GOSUB stepValue
     END IF
     
     ' have we changed menu items?
@@ -287,6 +291,8 @@ mainMenu: PROCEDURE
             	CASE CONF_MENU_SAVE
                     GOSUB saveOptionsMenu
             END SELECT
+
+            IF g_restart THEN EXIT WHILE
 
             IF menu THEN
                 SET_MENU(menu)

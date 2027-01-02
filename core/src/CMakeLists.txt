@@ -39,6 +39,11 @@ if(PICO9918_V9938_BASE)
     v9938/v9938_sprites.c)
 endif()
 
+# The SMS base, an additive capability. Default OFF.
+if(PICO9918_SMS_BASE)
+  list(APPEND PICO9918_SOURCES sms/sms.c)
+endif()
+
 # Adds entry points and nothing else - no instance field, no layout change, no calling
 # convention - so a consumer that disagrees gets a link error rather than corruption. The
 # stamp goes in the generated header anyway, because "is this build debuggable" is a
@@ -274,6 +279,14 @@ endif()
 if(PICO9918_V9938_BASE)
   # PUBLIC: the flag gates public-header enum entries (TMS_MODE_COUNT)
   target_compile_definitions(${LIBRARY} PUBLIC PICO9918_V9938_BASE)
+  if(PICO9918_V9958_BASE)
+    target_compile_definitions(${LIBRARY} PUBLIC PICO9918_V9958_BASE)
+  endif()
+endif()
+
+if(PICO9918_SMS_BASE)
+  # PUBLIC: the flag gates public-header enum entries (TMS_MODE_COUNT)
+  target_compile_definitions(${LIBRARY} PUBLIC PICO9918_SMS_BASE=1)
 endif()
 
 if(PICO9918_GPU_C_CORE)

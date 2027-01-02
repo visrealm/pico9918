@@ -174,6 +174,9 @@ static inline pico9918_mode_t tmsMode(pico9918_t* tms9918)
 #if PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(tms9918)) return pico9918_v9938_mode(PICO9918_INST_ONLY);
 #endif
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918) && (TMS_REGISTER(tms9918, TMS_REG_0) & PICO9918_SMS_R0_M4)) return TMS_MODE_SMS_4;
+#endif
   /* The pre-A part leaves M3 undecoded, so the bit selects nothing and M1/M2 still do. */
   if ((TMS_REGISTER(tms9918, TMS_REG_0) & TMS_R0_MODE_GRAPHICS_II) && PICO9918_GM2(tms9918))
   {
@@ -315,6 +318,7 @@ static PICO9918_NOINLINE void vdpRegisterReset(pico9918_t* tms9918)
   tms9918->isUnlocked  = false;
   tms9918->unlockCount = 0;
   tms9918->lockedMask  = 0x07;
+  pico9918_active_base_impl(PICO9918_INST_ONLY);
   memset(&TMS_REGISTER(tms9918, TMS_REG_0), 0, TMS_REGISTERS);
   TMS_REGISTER(tms9918, TMS_REG_1)                     = 0x40;
   TMS_REGISTER(tms9918, TMS_REG_3)                     = 0x10;
@@ -386,6 +390,7 @@ PICO9918_DLLEXPORT void pico9918_set_chip(PICO9918_INST_ARG pico9918_chip_t chip
     tms9918->isUnlocked         = false;
     tms9918->unlockCount        = 0;
     tms9918->lockedMask         = 0x07;
+    pico9918_active_base_impl(PICO9918_INST_ONLY);
     TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 0;
   }
 
@@ -428,7 +433,10 @@ PICO9918_DLLEXPORT void __time_critical_func(pico9918_reset)(PICO9918_INST_ONLY_
     PICO9918_PRAM(tms9918)[i] = __builtin_bswap16(defaultPalette[i]);
   }
 #if PICO9918_V9938_BASE
-  if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+  if (PICO9918_V99X8_BASE(tms9918->vdpBase)) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
+#if PICO9918_SMS_BASE
+  if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
 #endif
 
   /* row-30 progressive has no border line, so nothing else invalidates the derived LUT */
@@ -839,7 +847,7 @@ static void PICO9918_IN_FLASH_FUNC(ecm0PaletteInit)(void)
 static uint32_t transparentPixels[2];
 
 /* a lookup from a 4-bit mask to a word of 8-bit masks (reversed byte order) */
-static PICO9918_SECTION_SCRATCH_X(lookup) uint32_t __aligned(4) maskExpandNibbleToWordRev[16] = {
+PICO9918_SECTION_SCRATCH_X(lookup) uint32_t __aligned(4) pico9918_nibble_mask[16] = {
   0x00000000, 0xff000000, 0x00ff0000, 0xffff0000, 0x0000ff00, 0xff00ff00, 0x00ffff00, 0xffffff00,
   0x000000ff, 0xff0000ff, 0x00ff00ff, 0xffff00ff, 0x0000ffff, 0xff00ffff, 0x00ffffff, 0xffffffff};
 
@@ -1308,7 +1316,7 @@ static inline uint8_t __time_critical_func(renderSprites)(PICO9918_INST_ARG cons
             }
             else if (chunkMask)
             {
-              const uint32_t maskQuad = maskExpandNibbleToWordRev[chunkMask];
+              const uint32_t maskQuad = pico9918_nibble_mask[chunkMask];
               const uint32_t ecmIndex = calculateEcmIndex(ecm, spriteBits[0], spriteBits[1], spriteBits[2]);
               const uint32_t color    = ecmLookup[ecmIndex] | quadPal;
               quadPixels[quadOffset]  = (quadPixels[quadOffset] & ~maskQuad) | (color & maskQuad);
@@ -1732,8 +1740,8 @@ renderTextRow(PICO9918_INST_ARG const uint8_t* __restrict rowNames, const TileRo
       } \
     } \
     /* 0x0c, not 0x0f: six pixels a cell, so the byte's two spare bits are dropped at the index */ \
-    const uint32_t maskLo = maskExpandNibbleToWordRev[patt >> 4]; \
-    const uint32_t maskHi = maskExpandNibbleToWordRev[patt & 0x0c]; \
+    const uint32_t maskLo = pico9918_nibble_mask[patt >> 4]; \
+    const uint32_t maskHi = pico9918_nibble_mask[patt & 0x0c]; \
     lo                    = bgWord ^ (diffWord & maskLo); \
     hi                    = bgWord ^ (diffWord & maskHi); \
     if (isTile2) \
@@ -1798,8 +1806,8 @@ renderTextRow(PICO9918_INST_ARG const uint8_t* __restrict rowNames, const TileRo
       hi                     = ecmLookup[(uint16_t)index] | cellPal; \
       if (!isTile2 && (color & 0x10)) \
       { \
-        lo = clear ^ ((lo ^ clear) & maskExpandNibbleToWordRev[pattMask >> 4]); \
-        hi = clear ^ ((hi ^ clear) & maskExpandNibbleToWordRev[pattMask & 0x0f]); \
+        lo = clear ^ ((lo ^ clear) & pico9918_nibble_mask[pattMask >> 4]); \
+        hi = clear ^ ((hi ^ clear) & pico9918_nibble_mask[pattMask & 0x0f]); \
       } \
     } \
     else \
@@ -2261,12 +2269,12 @@ static EMITTER_NOINLINE void __time_critical_func(text_scan_line)(PICO9918_INST_
         uint16_t* pix16 = (uint16_t*)pix32;
         uint32_t patt   = patternTable[*rowNamesTable++ * PATTERN_BYTES];
 
-        pix32[0] = bgWord ^ (diffWord & maskExpandNibbleToWordRev[patt >> 4]);
-        pix16[2] = bgWord ^ (diffWord & maskExpandNibbleToWordRev[patt & 0x0f]);
+        pix32[0] = bgWord ^ (diffWord & pico9918_nibble_mask[patt >> 4]);
+        pix16[2] = bgWord ^ (diffWord & pico9918_nibble_mask[patt & 0x0f]);
 
         patt              = patternTable[*rowNamesTable++ * PATTERN_BYTES];
-        const uint32_t lo = bgWord ^ (diffWord & maskExpandNibbleToWordRev[patt >> 4]);
-        const uint32_t hi = bgWord ^ (diffWord & maskExpandNibbleToWordRev[patt & 0x0f]);
+        const uint32_t lo = bgWord ^ (diffWord & pico9918_nibble_mask[patt >> 4]);
+        const uint32_t hi = bgWord ^ (diffWord & pico9918_nibble_mask[patt & 0x0f]);
 
         pix16[3] = lo;
         pix32[2] = (lo >> 16) | (hi << 16);
@@ -2337,8 +2345,8 @@ static inline void renderEcm0Tile(PICO9918_INST_ARG uint8_t* buffer, const uint3
     return;
   }
 
-  const uint32_t rightMask = maskExpandNibbleToWordRev[patt & 0xf];
-  const uint32_t leftMask  = maskExpandNibbleToWordRev[patt >> 4];
+  const uint32_t rightMask = pico9918_nibble_mask[patt & 0xf];
+  const uint32_t leftMask  = pico9918_nibble_mask[patt >> 4];
 
   writeToAlignedBuffer(buffer, xPos, (fgPalette & leftMask) | (bgPalette & ~leftMask),
                        (fgPalette & rightMask) | (bgPalette & ~rightMask));
@@ -2443,8 +2451,8 @@ renderEcmTileToAlignedBuffer(PICO9918_INST_ARG uint8_t* buffer, const uint32_t x
     if (!isTile2 && (colorByte & 0x10))
     {
       const uint32_t clear = transparentPixels[0];
-      writeToAlignedBuffer(buffer, xPos, clear ^ ((left ^ clear) & maskExpandNibbleToWordRev[pattMask >> 28]),
-                           clear ^ ((right ^ clear) & maskExpandNibbleToWordRev[(pattMask >> 24) & 0x0f]));
+      writeToAlignedBuffer(buffer, xPos, clear ^ ((left ^ clear) & pico9918_nibble_mask[pattMask >> 28]),
+                           clear ^ ((right ^ clear) & pico9918_nibble_mask[(pattMask >> 24) & 0x0f]));
     }
     else
     {
@@ -2525,8 +2533,8 @@ renderTileRowLocked(PICO9918_INST_ARG TableAddr rowNamesAddr, TableAddr colorTab
       }
     }
 
-    pix32[0] = fgbg[0] ^ (fgbg[1] & maskExpandNibbleToWordRev[pattByte >> 4]);
-    pix32[1] = fgbg[0] ^ (fgbg[1] & maskExpandNibbleToWordRev[pattByte & 0x0f]);
+    pix32[0] = fgbg[0] ^ (fgbg[1] & pico9918_nibble_mask[pattByte >> 4]);
+    pix32[1] = fgbg[0] ^ (fgbg[1] & pico9918_nibble_mask[pattByte & 0x0f]);
     pix32 += 2;
   }
 }
@@ -2542,6 +2550,55 @@ renderTileRowLocked(PICO9918_INST_ARG TableAddr rowNamesAddr, TableAddr colorTab
 LOCKED_ROW_CLONE(rowLockedGm1, false, false)
 LOCKED_ROW_CLONE(rowLockedGm2, true, false)
 LOCKED_ROW_CLONE(rowLockedMcm, false, true)
+
+#if PICO9918_V9958_BASE
+/* TRAP: the renderer, not the clones. A second caller stops the scanline inlining them */
+static inline void lockedRow(PICO9918_INST_ARG TableAddr rowNamesAddr, TableAddr colorTableAddr, uint8_t* pixels,
+                             const TileRowAddr* addr, const bool gm2, const bool mcm)
+{
+  if (gm2)
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, true, false);
+  else if (mcm)
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, false, true);
+  else
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, false, false);
+}
+
+/** \brief a V9958 tile row: R#26 rotates it a tile a step, across both name tables with SP2 */
+static PICO9918_NOINLINE void __time_critical_func(v9958TileRow)(PICO9918_INST_ARG TableAddr rowNamesAddr,
+                                                                 TableAddr colorTableAddr, uint8_t* pixels,
+                                                                 const TileRowAddr* addr, const bool gm2,
+                                                                 const bool mcm)
+{
+  const uint8_t r26     = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_HI);
+  const uint32_t split  = (GRAPHICS_NUM_COLS - (r26 & 0x1F)) * 8;
+  const TableAddr even  = rowNamesAddr &
+                         ((TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_SP2) ? ~0x8000u : ~0u);
+  const TableAddr left  = (r26 & 0x20) ? rowNamesAddr : even;
+  const TableAddr right = (r26 & 0x20) ? even : rowNamesAddr;
+
+  uint8_t* const first  = (split == TMS9918_PIXELS_X) ? pixels : tms9918->tileLayer1Buffer;
+  uint8_t* const second = (right == left) ? first : tms9918->tileLayer2Buffer;
+  const uint32_t pages  = (first == pixels || second == first) ? 1 : 2;
+
+  for (uint32_t p = 0; p < pages; ++p)
+    lockedRow(PICO9918_INST p ? right : left, colorTableAddr, p ? second : first, addr, gm2, mcm);
+
+  if (first != pixels)
+  {
+    PICO9918_COPY_SET_SRC(PICO9918_COPY, first + TMS9918_PIXELS_X - split);
+    PICO9918_COPY_SET_DST(PICO9918_COPY, pixels);
+    PICO9918_COPY_TRIGGER(PICO9918_COPY, split / 4);
+    PICO9918_COPY_WAIT(PICO9918_COPY);
+    PICO9918_COPY_SET_SRC(PICO9918_COPY, second);
+    PICO9918_COPY_SET_DST(PICO9918_COPY, pixels + split);
+    PICO9918_COPY_TRIGGER(PICO9918_COPY, (TMS9918_PIXELS_X - split) / 4);
+    PICO9918_COPY_WAIT(PICO9918_COPY);
+  }
+
+  pico9918_v9958_shift(PICO9918_INST pixels, TMS9918_PIXELS_X / 4);
+}
+#endif
 
 /* one F18A tile row into the layer buffer.
  *
@@ -2978,13 +3035,13 @@ static inline void compositeChunkWide(uint32_t* __restrict pix32, const uint32_t
 {
   for (int i = 0; i < 8; ++i)
   {
-    const uint32_t layers = maskExpandNibbleToWordRev[sel >> 28];
+    const uint32_t layers = pico9918_nibble_mask[sel >> 28];
     uint32_t merged       = l1[i] ^ ((l1[i] ^ l2[i]) & layers);
 
     if (hasSprites)
     {
       const uint32_t old = pix32[i];
-      merged             = old ^ ((old ^ merged) & maskExpandNibbleToWordRev[open >> 28]);
+      merged             = old ^ ((old ^ merged) & pico9918_nibble_mask[open >> 28]);
       open <<= 4;
     }
 
@@ -3057,7 +3114,7 @@ static inline void overlaySpritesOnTile1(uint32_t* __restrict dst, const uint32_
       const uint32_t nibble = open >> 28;
       if (nibble)
       {
-        const uint32_t take = maskExpandNibbleToWordRev[nibble];
+        const uint32_t take = pico9918_nibble_mask[nibble];
         dst[i]              = dst[i] ^ ((dst[i] ^ src[i]) & take);
       }
     }
@@ -3406,6 +3463,11 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
 
     if (PICO9918_DRAWS(tms9918, PICO9918_SUPPRESS_TILE1))
     {
+#if PICO9918_V9958_BASE
+      if (PICO9918_V9958(tms9918))
+        v9958TileRow(PICO9918_INST rowNamesAddr, colorTableAddr, pixels, &addr, gm2, mcm);
+      else
+#endif
       if (gm2)
         rowLockedGm2(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, &addr);
       else if (mcm)
@@ -3527,13 +3589,22 @@ PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INS
       tempStatus = pico9918_v9938_sprites(PICO9918_INST y, pixels);
       break;
 #endif
+#if PICO9918_SMS_BASE
+    case TMS_MODE_SMS_4:
+      PICO9918_FILL32_WAIT(PICO9918_FILL_LINE);
+      tempStatus = pico9918_sms_scan_line(PICO9918_INST y, pixels);
+      break;
+#endif
     }
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+#if PICO9918_V9958_BASE
+    if (PICO9918_V9958(tms9918)) pico9918_v9958_edge(PICO9918_INST pixels);
+#endif
   }
 #if PICO9918_V9938_BASE
-  else if (pico9918_cached_mode >= TMS_MODE_V9938_G5)
+  else if (pico9918_cached_mode >= TMS_MODE_V9938_G5 && pico9918_cached_mode <= TMS_MODE_V9938_G7)
   {
     blankedBitmapLine(PICO9918_INST pixels);
   }
@@ -3582,6 +3653,7 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
     {
       tms9918->isUnlocked = unlocked;
       tms9918->lockedMask = unlocked ? 0x3f : 0x07;
+      pico9918_active_base_impl(PICO9918_INST_ONLY);
       tms9918->palDirty   = 1;
       if (unlocked) TMS_REGISTER(tms9918, PICO9918_REG_MAX_SCAN_SPRITES) = MAX_SPRITES - 1;
     }
@@ -3655,7 +3727,10 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
       if (value & 0x40)
       {
 #if PICO9918_V9938_BASE
-        if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+        if (PICO9918_V99X8_BASE(tms9918->vdpBase)) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
+#if PICO9918_SMS_BASE
+        if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
 #endif
         tms9918->configDirty    = true;
         tms9918->configVdpDirty = true;

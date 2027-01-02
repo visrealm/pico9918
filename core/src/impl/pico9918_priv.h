@@ -73,6 +73,7 @@
 #include "../pico9918.h"
 #include "../pico9918_config.h"
 #include "pico9918_v9938_priv.h"
+#include "pico9918_sms_priv.h"
 
 
 #define GRAPHICS_NUM_COLS   32
@@ -392,7 +393,10 @@ struct pico9918_s
   uint8_t palDirty;
 
   /* runtime base VDP selection (independent of F18A unlock) */
-  uint8_t vdpBase; /* PICO9918_BASE_TMS9918 or PICO9918_BASE_V9938 */
+  uint8_t vdpBase; /* PICO9918_BASE_* */
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  uint8_t activeBase; /* vdpBase while the F18A is locked, else PICO9918_BASE_TMS9918 */
+#endif
 
 #if PICO9918_V9938_BASE
   pico9918_v9938_t v9938; /**< the V9938 base's own state */
@@ -401,6 +405,10 @@ struct pico9918_s
   uint64_t gpuCmdDebt;    /**< a board's time for the GPU's own commands, in 1/16 ns, not yet paid in instructions */
   uint64_t gpuCmdCharged; /**< all of that time, paid or not, for CMD% */
 #endif
+#endif
+
+#if PICO9918_SMS_BASE
+  pico9918_sms_t sms; /**< the SMS base's own state */
 #endif
 
 #if PICO9918_BUILD_RUNTIME_CHIP
@@ -598,9 +606,45 @@ PICO9918_INLINE_HOT uint32_t pico9918_cpu_vram_addr_impl(PICO9918_INST_ARG uint3
 PICO9918_INTERNAL
 void pico9918_write_reg_value_impl(PICO9918_INST_ARG uint8_t regSelect, uint8_t value);
 
+/** \brief follow a change of the base or the lock into activeBase */
+PICO9918_INLINE void pico9918_active_base_impl(PICO9918_INST_ONLY_ARG)
+{
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  tms9918->activeBase = PICO9918_UNLOCKED(tms9918) ? PICO9918_BASE_TMS9918 : tms9918->vdpBase;
+#endif
+}
+
+#if PICO9918_SMS_BASE
+/** \brief the SMS VDP answers: it is the base and the F18A is locked */
+#define PICO9918_SMS_ACTIVE(T) ((T)->activeBase == PICO9918_BASE_SMS)
+
+/** \brief a base other than the TMS9918A answers, which is the one test the TMS9918A path pays */
+#define PICO9918_BASE_ACTIVE(T) ((T)->activeBase != PICO9918_BASE_TMS9918)
+
+/** \brief a 4-bit mask as a word of byte masks, its top bit in byte 0 */
+extern uint32_t __aligned(4) pico9918_nibble_mask[16];
+
+void pico9918_sms_write_ctrl(PICO9918_INST_ARG uint8_t data);
+void pico9918_sms_write_cram(PICO9918_INST_ARG uint8_t data);
+void pico9918_sms_reset(PICO9918_INST_ONLY_ARG);
+int pico9918_sms_lines(PICO9918_INST_ONLY_ARG);
+void pico9918_sms_line_start(PICO9918_INST_ARG uint32_t line);
+uint8_t pico9918_sms_scan_line(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
+#endif
+
+#if PICO9918_V9958_BASE
+/** \brief \p B is the V9938 or the V9958 base */
+#define PICO9918_V99X8_BASE(B) ((uint8_t)((B) - PICO9918_BASE_V9938) < 2)
+/** \brief the active V9938 base has the V9958's additions */
+#define PICO9918_V9958(T) ((T)->activeBase == PICO9918_BASE_V9958)
+#else
+#define PICO9918_V99X8_BASE(B) ((B) == PICO9918_BASE_V9938)
+#define PICO9918_V9958(T)      0
+#endif
+
 #if PICO9918_V9938_BASE
-/** \brief the V9938 answers: it is the base and the F18A is locked */
-#define PICO9918_V9938_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_V9938 && !PICO9918_UNLOCKED(T))
+/** \brief the V9938 or V9958 answers: it is the base and the F18A is locked */
+#define PICO9918_V9938_ACTIVE(T) PICO9918_V99X8_BASE((T)->activeBase)
 /** \brief ports 2 and 3 are the V9938's: MDE1 is wired, so the V9938 answers them */
 #define PICO9918_V9938_PORTS(T) \
   (PICO9918_V9938_ACTIVE(T) && (T)->config[PICO9918_CONF_MDE1_MODE] == PICO9918_MDE1_ACTIVE_HIGH)
@@ -671,6 +715,12 @@ void pico9918_v9938_frame(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_text2_blink(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 uint8_t pico9918_v9938_sprites(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 void pico9918_v9938_collide(PICO9918_INST_ARG uint32_t x, uint32_t hits, uint32_t y, uint32_t status);
+#if PICO9918_V9958_BASE
+void pico9918_v9958_shift(PICO9918_INST_ARG uint8_t* pixels, uint32_t words);
+void pico9918_v9958_edge(PICO9918_INST_ARG uint8_t* pixels);
+bool pico9918_v9958_yjk(PICO9918_INST_ONLY_ARG);
+void pico9918_v9958_yjk_expand(uint32_t* dst, const uint8_t* src);
+#endif
 
 void pico9918_v9938_cmd_write(PICO9918_INST_ARG uint8_t reg, uint8_t value);
 void pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY_ARG);
@@ -706,7 +756,18 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
 {
   pico9918_t* const bus = PICO9918_BUS(tms9918);
 
+#if PICO9918_SMS_BASE
+  if (PICO9918_BASE_ACTIVE(bus))
+  {
 #if PICO9918_V9938_BASE
+    if (PICO9918_V9938_ACTIVE(bus))
+      pico9918_v9938_write_ctrl(PICO9918_INST data);
+    else
+#endif
+      pico9918_sms_write_ctrl(PICO9918_INST data);
+    return;
+  }
+#elif PICO9918_V9938_BASE
   if (PICO9918_V9938_ACTIVE(bus))
   {
     pico9918_v9938_write_ctrl(PICO9918_INST data);
@@ -757,7 +818,7 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
  */
 PICO9918_INLINE bool pico9918_status_select_active(PICO9918_INST_ONLY_ARG)
 {
-  return PICO9918_UNLOCKED(tms9918) || (tms9918->vdpBase == PICO9918_BASE_V9938);
+  return PICO9918_UNLOCKED(tms9918) || PICO9918_V99X8_BASE(tms9918->vdpBase);
 }
 
 /**
@@ -790,7 +851,10 @@ PICO9918_INLINE_HOT void pico9918_status_read_core(PICO9918_INST_ARG uint8_t rea
     if (readVal & PICO9918_SR0_5S)    // Was 5th Sprite flag set?
       tms9918->frameStatus |= 0x1f;   // Set sprite number to 31
     TMS_STATUS(tms9918, PICO9918_SR_STATUS) = tms9918->frameStatus;
-    if ((readVal & PICO9918_SR0_INT) == 0) return; // frame source untouched
+#if PICO9918_SMS_BASE
+    if (!PICO9918_SMS_ACTIVE(tms9918)) /* whose line flag went with the read */
+#endif
+      if ((readVal & PICO9918_SR0_INT) == 0) return; // frame source untouched
   }
   else if (readReg == PICO9918_SR_IDENT && (readVal & PICO9918_SR1_HF))
   {
@@ -818,9 +882,21 @@ PICO9918_INLINE_HOT void pico9918_reset_access_flags_impl(PICO9918_INST_ONLY_ARG
  */
 PICO9918_INLINE_HOT void pico9918_status_read_reconcile_impl(PICO9918_INST_ARG uint8_t readReg, uint8_t readVal)
 {
-  pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918))
+  {
+    /* both interrupts clear, and colour RAM stays selected */
+    tms9918->regWriteStage = 0;
+    TMS_STATUS(tms9918, PICO9918_SR_IDENT) &= (uint8_t)~PICO9918_SR1_HF;
+    readReg = PICO9918_SR_STATUS;
+  }
+  else
+#endif
+  {
+    pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
 
-  if (!pico9918_status_select_active(PICO9918_INST_ONLY)) readReg = 0;
+    if (!pico9918_status_select_active(PICO9918_INST_ONLY)) readReg = 0;
+  }
 
   pico9918_status_read_core(PICO9918_INST readReg, readVal);
 #if PICO9918_V9938_BASE
@@ -855,6 +931,14 @@ PICO9918_INLINE_HOT void pico9918_status_read_reconcile_impl(PICO9918_INST_ARG u
  */
 PICO9918_INLINE uint8_t pico9918_read_status_impl(PICO9918_INST_ONLY_ARG)
 {
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918))
+  {
+    const uint8_t smsVal = TMS_STATUS(tms9918, PICO9918_SR_STATUS);
+    pico9918_status_read_reconcile_impl(PICO9918_INST PICO9918_SR_STATUS, smsVal);
+    return smsVal;
+  }
+#endif
   pico9918_reset_access_flags_impl(PICO9918_INST_ONLY);
 
   const uint8_t readReg = TMS_REGISTER(tms9918, PICO9918_REG_STATUS_SELECT) & PICO9918_R15_STATUS_NUM;
@@ -904,6 +988,13 @@ PICO9918_INLINE_HOT void pico9918_write_data_impl(PICO9918_INST_ARG uint8_t data
   if (TMS_REGISTER(bus, PICO9918_REG_PALETTE_CONTROL) &
       PICO9918_R47_DATA_PORT) // data port is in palette mode
   {
+#if PICO9918_SMS_BASE
+    if (PICO9918_SMS_ACTIVE(bus))
+    {
+      pico9918_sms_write_cram(PICO9918_INST data);
+      return;
+    }
+#endif
     if (bus->palWriteStage == 0)
     {
       bus->palWriteStage0Value = data & 0x0f;

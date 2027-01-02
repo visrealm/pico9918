@@ -72,8 +72,12 @@ PICO9918_NOINLINE void pico9918_palette_regenerate(PICO9918_INST_ARG bool packed
 {
   const bool pixelsDoubled = !packedNibbles;
 #if PICO9918_V9938_BASE
-  const uint8_t layout =
-    (pico9918_display_mode(PICO9918_INST_ONLY) == TMS_MODE_V9938_G7) ? 3 : (uint8_t)(pixelsDoubled + 1);
+  bool direct = pico9918_display_mode(PICO9918_INST_ONLY) == TMS_MODE_V9938_G7;
+#if PICO9918_V9958_BASE
+  if (PICO9918_V9958(tms9918) && (TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_YJK))
+    direct = false;
+#endif
+  const uint8_t layout = direct ? 3 : (uint8_t)(pixelsDoubled + 1);
 #else
 #define layout ((uint8_t)(pixelsDoubled + 1))
 #endif

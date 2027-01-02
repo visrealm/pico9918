@@ -89,6 +89,7 @@ option(PICO9918_DIAG "Enable diagnostic mode" OFF)
 option(PICO9918_GPU_FRAME_COUNTER "Enable GPU frame counter" OFF)
 option(PICO9918_COLD_IN_FLASH "Keep boot-only cold code/data resident in flash (XIP) instead of copying to RAM" ON)
 option(PICO9918_V9938_BASE "Build image V: the V9938 base" ON)
+option(PICO9918_SMS_BASE "The Sega Master System base: Mode 4" ON)
 
 # Live test capture: one copy per scanline into a whole-frame buffer a debug
 # probe can read over SWD. Test builds only - it costs about a microsecond a
@@ -128,15 +129,19 @@ set(PICO9918_SINGLE_INSTANCE 1 CACHE BOOL "One implicit VDP instance, dropping t
 # represent. It costs a 512-byte line and twice the palette expansion, which only
 # the RP2350 has the budget for.
 if(PICO_PLATFORM STREQUAL "rp2350" OR PICO_BOARD STREQUAL "pico9918pro")
-    set(PICO9918_TEXT80_8BPP_DEFAULT ON)
+    set(PICO9918_BOARD_RP2350 ON)
 else()
-    set(PICO9918_TEXT80_8BPP_DEFAULT OFF)
+    set(PICO9918_BOARD_RP2350 OFF)
 endif()
 # The option itself is core's, so that a standalone consumer of the published library can
 # set it too. Seeding the cache before add_subdirectory is what makes the board the
 # default here without a second option() shadowing it.
-set(PICO9918_TEXT80_8BPP ${PICO9918_TEXT80_8BPP_DEFAULT} CACHE BOOL
+set(PICO9918_TEXT80_8BPP ${PICO9918_BOARD_RP2350} CACHE BOOL
     "80-column text at 8bpp: ECM, palette select and bitmap layer in T80")
+
+# The V9958's additions are the RP2350's alone: the RP2040's image V has no RAM for them.
+set(PICO9918_V9958_BASE ${PICO9918_BOARD_RP2350} CACHE BOOL
+    "V9958 base: horizontal scroll, commands in every mode and YJK, on the V9938 base")
 
 # Generated, so PROJECT_NUMBER comes from the version above rather than being a
 # second place to bump. The library's Doxyfile is templated the same way.
@@ -266,6 +271,7 @@ if(PICO9918_BUILD_COMBINED)
         -DPICO9918_NO_CLOCKS=${PICO9918_NO_CLOCKS}
         -DPICO9918_INT_ACTIVE_HIGH=${PICO9918_INT_ACTIVE_HIGH}
         -DPICO9918_V9938_BASE=${PICO9918_V9938_BASE}
+        -DPICO9918_SMS_BASE=${PICO9918_SMS_BASE}
         -DPICO9918_VERSION_SUFFIX=${PICO9918_VERSION_SUFFIX}
         -DPICO9918_PRERELEASE=${PICO9918_PRERELEASE}
         -DPICO_SDK_FETCH_FROM_GIT=${PICO_SDK_FETCH_FROM_GIT}

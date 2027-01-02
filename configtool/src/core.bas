@@ -111,6 +111,7 @@ main: PROCEDURE
     g_diagDirty = FALSE
     g_videoDirty = FALSE
     g_resetPending = FALSE
+    g_restart = FALSE
 
     ' setup the screen
     VDP_DISABLE_INT_DISP_OFF
@@ -247,6 +248,10 @@ main: PROCEDURE
         VDP_REG(24) = $11
         
         WHILE 1
+            IF g_restart THEN
+                GOSUB restartDevice
+                GOTO main
+            END IF
             ON g_currentMenu GOSUB mainMenu, deviceInfoMenu, diagMenu, paletteMenu, firmwareMenu, videoMenu
             VDP_DISABLE_INT
             GOSUB clearScreen

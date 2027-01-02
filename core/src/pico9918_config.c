@@ -18,6 +18,30 @@
 
 #include <string.h>
 
+enum
+{
+  CONFIG_CAPS = 0
+#if PICO9918_V9938_BASE
+                | PICO9918_CAP_V9938
+#endif
+#if PICO9918_V9958_BASE
+                | PICO9918_CAP_V9958
+#endif
+#if PICO9918_SMS_BASE
+                | PICO9918_CAP_SMS
+#endif
+#ifdef PICO_BUILD
+                | PICO9918_CAP_REBOOT
+#endif
+};
+
+/** \brief the base \p config asks for, or the TMS9918A where this build lacks it. Base N is capability bit N - 1 */
+static uint8_t configBase(const uint8_t* config)
+{
+  const uint8_t base = config[PICO9918_CONF_VDP_BASE];
+  return (base <= PICO9918_BASE_SMS && (((CONFIG_CAPS << 1) | 1) >> base & 1)) ? base : PICO9918_BASE_TMS9918;
+}
+
 const pico9918_config_field_t pico9918_config_fields[] = {
   {PICO9918_CONF_CRT_SCANLINES, 1, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
   {PICO9918_CONF_SCANLINE_SPRITES, 3, 0, PICO9918_PENDING_MIRROR_NONE, 0x1000},
@@ -33,7 +57,7 @@ const pico9918_config_field_t pico9918_config_fields[] = {
   // WARNING: VR58/59 lets a host write any byte >= 8, so shipped units may carry residue in byte 15.
   // migrateNewFields compares strictly, so the stamp must be the release that first CLAIMS the byte:
   // an earlier one leaves a unit already on that version unswept, booting on residue.
-  {PICO9918_CONF_VDP_BASE, 1, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
+  {PICO9918_CONF_VDP_BASE, PICO9918_BASE_SMS, PICO9918_BASE_TMS9918, PICO9918_PENDING_MIRROR_NONE, 0x1300},
   {PICO9918_CONF_MDE1_MODE, 1, PICO9918_MDE1_DISABLED, PICO9918_PENDING_MIRROR_NONE, 0x2000},
   {PICO9918_CONF_F18A_MODE, 1, PICO9918_F18A_ALLOW, PICO9918_PENDING_MIRROR_NONE, 0x2000},
   {PICO9918_CONF_DIAG_CONFIG, 1, 0, PICO9918_PENDING_MIRROR_NONE, 0x2000},
@@ -141,8 +165,8 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CO
   config[PICO9918_CONF_PICO_MODEL]    = picoModel;
   config[PICO9918_CONF_HW_VERSION]    = hwVersion;
   config[PICO9918_CONF_SW_PRERELEASE] = PICO9918_BUILD_SW_PRERELEASE;
-#if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  config[PICO9918_CONF_CAPS]       = CONFIG_CAPS;
   config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 
@@ -152,8 +176,14 @@ bool PICO9918_IN_FLASH_FUNC(pico9918_config_validate)(uint8_t config[PICO9918_CO
   config[PICO9918_CONF_PENDING_CONFIRM] = 0;
   config[PICO9918_CONF_SAVE_TO_FLASH]   = 0;
   config[PICO9918_CONF_RELOAD]          = 0;
+  config[PICO9918_CONF_REBOOT]          = 0;
 
-  if (!settleFields(config, storedVer) && storedVer == CONFIG_RUNNING_VERSION) return false;
+  const uint8_t storedBase       = config[PICO9918_CONF_VDP_BASE];
+  config[PICO9918_CONF_VDP_BASE] = configBase(config);
+
+  if (!settleFields(config, storedVer) && storedVer == CONFIG_RUNNING_VERSION &&
+      config[PICO9918_CONF_VDP_BASE] == storedBase)
+    return false;
 
   config[PICO9918_CONF_SW_VERSION]       = PICO9918_BUILD_SW_VERSION;
   config[PICO9918_CONF_SW_PATCH_VERSION] = PICO9918_BUILD_SW_PATCH;
@@ -170,8 +200,8 @@ void pico9918_config_prepare_save(uint8_t config[PICO9918_CONFIG_BYTES], uint8_t
   config[PICO9918_CONF_SW_VERSION]       = PICO9918_BUILD_SW_VERSION;
   config[PICO9918_CONF_SW_PATCH_VERSION] = PICO9918_BUILD_SW_PATCH;
   config[PICO9918_CONF_SW_PRERELEASE]    = PICO9918_BUILD_SW_PRERELEASE;
-#if PICO9918_V9938_BASE
-  config[PICO9918_CONF_CAPS]       = PICO9918_CAP_V9938;
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  config[PICO9918_CONF_CAPS]       = CONFIG_CAPS;
   config[PICO9918_CONF_MDE1_PROBE] = 0;
 #endif
 
@@ -236,6 +266,7 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
     /* an F18A's registers, palette and render base are not a settings block's */
     tms9918->configVdpDirty = false;
     tms9918->vdpBase        = PICO9918_BASE_TMS9918;
+    pico9918_active_base_impl(PICO9918_INST_ONLY);
   }
   else
   {
@@ -251,7 +282,7 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
       TMS_REGISTER(tms9918, PICO9918_REG_MAX_SCAN_SPRITES) = pico9918_scan_sprite_limit(tms9918);
 
 #if PICO9918_V9938_BASE
-      if (tms9918->config[PICO9918_CONF_VDP_BASE] != PICO9918_BASE_V9938)
+      if (!PICO9918_V99X8_BASE(configBase(tms9918->config)))
 #endif
       {
         for (int i = 0; i < 16; ++i)
@@ -264,18 +295,26 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
       }
     }
 
-#if PICO9918_V9938_BASE
-    const uint8_t wasBase = tms9918->vdpBase;
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+    const uint8_t base = configBase(tms9918->config);
 
     /* TRAP: the configurator writes byte 15 unlocked, and switching then resets the registers it draws with */
-    if (!PICO9918_UNLOCKED(tms9918))
-#endif
-    tms9918->vdpBase = (tms9918->config[PICO9918_CONF_VDP_BASE] == PICO9918_BASE_V9938)
-                         ? PICO9918_BASE_V9938
-                         : PICO9918_BASE_TMS9918;
+    if (!PICO9918_UNLOCKED(tms9918) && base != tms9918->vdpBase)
+    {
+      tms9918->vdpBase    = base;
+      tms9918->activeBase = base;
+
+      /* TRAP: an unlock can land between the two. Not a critical section: boot runs this on core 0 */
+      PICO9918_CROSS_CORE_FENCE();
+      if (PICO9918_UNLOCKED(tms9918)) tms9918->activeBase = PICO9918_BASE_TMS9918;
+
 #if PICO9918_V9938_BASE
-    if (tms9918->vdpBase == PICO9918_BASE_V9938 && wasBase != PICO9918_BASE_V9938)
-      pico9918_v9938_reset(PICO9918_INST_ONLY);
+      if (PICO9918_V99X8_BASE(base)) pico9918_v9938_reset(PICO9918_INST_ONLY);
+#endif
+#if PICO9918_SMS_BASE
+      if (base == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
+#endif
+    }
 #endif
   }
 

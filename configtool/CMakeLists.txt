@@ -119,12 +119,12 @@ function(add_cvbasic_target TARGET_NAME PLATFORM_FLAG DEFINES ASM_OUTPUT ROM_OUT
 
     # Pick the banksel.bas that matches this target's bank size. The TI-99 Lite keeps
     # two banks with no firmware payload. The other NO_UPGRADE targets and NABU /
-    # CreatiVision / SG1000 don't use banking, so they get the no-banking shim.
+    # CreatiVision don't use banking, so they get the no-banking shim.
     if("${PLATFORM_FLAG}" STREQUAL "--ti994a" AND "${DEFINES}" MATCHES "NO_UPGRADE")
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware_8k_lite.bas")
     elseif("${PLATFORM_FLAG}" STREQUAL "--ti994a")
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware_8k.bas")
-    elseif("${DEFINES}" MATCHES "NO_UPGRADE" OR "${PLATFORM_FLAG}" STREQUAL "--nabu" OR "${PLATFORM_FLAG}" STREQUAL "--creativision" OR "${PLATFORM_FLAG}" STREQUAL "--sg1000")
+    elseif("${DEFINES}" MATCHES "NO_UPGRADE" OR "${PLATFORM_FLAG}" STREQUAL "--nabu" OR "${PLATFORM_FLAG}" STREQUAL "--creativision")
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware.bas")
     else()
         set(BANKSEL_SRC "${CMAKE_BINARY_DIR}/intermediate/banksel_firmware_16k.bas")
@@ -237,10 +237,11 @@ add_cvbasic_target(msx_konami_lite "--msx" "-konami;-DNO_UPGRADE=1;-DV9938_PROBE
 add_cvbasic_target(nabu "--nabu" "" "pico9918conf-${VERSION_WITH_OUTPUT}_nabu.asm" "pico9918conf-${VERSION_WITH_OUTPUT}.nabu" "NABU")
 add_cvbasic_target(creativision "--creativision" "-rom16" "pico9918conf-${VERSION_WITH_OUTPUT}_crv.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_crv.bin" "CreatiVision")
 add_cvbasic_target(sg1000 "--sg1000" "" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000.sg" "SG-1000/SC-3000")
+add_cvbasic_target(sg1000_lite "--sg1000" "-DNO_UPGRADE=1" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000_lite.asm" "pico9918conf-${VERSION_WITH_OUTPUT}_sg1000_lite.sg" "SG-1000/SC-3000 Lite")
 
 # Master target to build all platforms. creativision is left out: it overflows its
 # 16KB ROM and gasm80 rejects it, so including it here would fail every build.
-add_custom_target(configurator_all DEPENDS ti99 ti99_lite coleco coleco_lite msx_asc16 msx_asc16_lite msx_konami msx_konami_lite nabu sg1000)
+add_custom_target(configurator_all DEPENDS ti99 ti99_lite coleco coleco_lite msx_asc16 msx_asc16_lite msx_konami msx_konami_lite nabu sg1000 sg1000_lite)
 
 # Print build information
 message(STATUS "PICO9918 Configurator CMake Configuration")

@@ -48,18 +48,18 @@ mde1Refresh: PROCEDURE
     END
 
 ' -----------------------------------------------------------------------------
-' a menu row changed: when it picked the V9938, say whether it is full or limited
+' a menu row changed: when it picked the V9938 or V9958, say whether it is full or limited
 ' -----------------------------------------------------------------------------
 mde1Gate: PROCEDURE
     IF vdpOptId = PICO9918_CONF_VDP_BASE THEN
-        IF tempConfigValues(vdpOptId) = 1 THEN
+        IF tempConfigValues(vdpOptId) = 1 OR tempConfigValues(vdpOptId) = 2 THEN
             GOSUB mde1Refresh
             IF mde1Ok THEN
-                PRINT AT XY(0, MENU_HELP_ROW), "  V9938: full (MDE1 detected)   "
+                PRINT AT XY(0, MENU_HELP_ROW), "  V99x8: full (MDE1 detected)   "
             ELSEIF mde1Result = MDE1_PROBE_INVERTED THEN
-                PRINT AT XY(0, MENU_HELP_ROW), " V9938 limited (MDE1 inverted)  "
+                PRINT AT XY(0, MENU_HELP_ROW), " V99x8 limited (MDE1 inverted)  "
             ELSE
-                PRINT AT XY(0, MENU_HELP_ROW), " V9938 limited (MDE1 not found) "
+                PRINT AT XY(0, MENU_HELP_ROW), " V99x8 limited (MDE1 not found) "
             END IF
         END IF
     END IF

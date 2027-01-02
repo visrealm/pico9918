@@ -204,7 +204,7 @@ static uint16_t run9900Budget(PICO9918_INST_ARG uint8_t* mem, uint16_t pc, uint8
  * callback.
  * ---------------------------------------------------------------------- */
 static const uint8_t configActionKeys[] = {PICO9918_CONF_SAVE_TO_FLASH, PICO9918_CONF_SAVE_FORCED, PICO9918_CONF_PENDING_CONFIRM,
-                                           PICO9918_CONF_PENDING_CANCEL, PICO9918_CONF_RELOAD};
+                                           PICO9918_CONF_PENDING_CANCEL, PICO9918_CONF_RELOAD, PICO9918_CONF_REBOOT};
 
 /* -------------------------------------------------------------------------
  * Callbacks (registered by the host application)

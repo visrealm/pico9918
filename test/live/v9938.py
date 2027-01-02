@@ -231,7 +231,7 @@ def text2(t, reg, check):
             reg(i, r[i])
         reg(9, 0x80)
         reg(23, 13)
-        reg(13, 0xF1 if blink else 0)
+        reg(13, 0xF0 if blink else 0)
         reg(1, 0x50)
         t.wait_frames(4)
         rows, data = t.capture()
@@ -791,7 +791,7 @@ def run(t, cdc=None, only=None, after=None):
 
     check = Checks()
     with selected(t):
-        check("CAPS reports the V9938", t.conf(CONF_CAPS) == 1)
+        check("CAPS reports the V9938", t.conf(CONF_CAPS) & 1 == 1)
         check("config selects the V9938 base", t.read(t.inst + t.off["vdpBase"], 1)[0] == 1)
         with probe_module.opened(probe_module.spec(cdc)) as p:
             reg = lambda r, v: p.write_port(1, bytes((v, 0x80 | r)))

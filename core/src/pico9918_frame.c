@@ -111,10 +111,13 @@ static inline void configReloadFire(PICO9918_INST_ONLY_ARG)
  */
 
 /** \brief the three-way SR0 merge, alone: what the latch becomes, with no side effects */
-static inline uint8_t frameMergeStatus(uint8_t currentStatus, uint8_t tempStatus)
+static inline uint8_t frameMergeStatus(PICO9918_INST_ARG uint8_t currentStatus, uint8_t tempStatus)
 {
   if (currentStatus & PICO9918_SR0_INT)
   {
+#if PICO9918_SMS_BASE
+    if (PICO9918_SMS_ACTIVE(tms9918)) return (uint8_t)(currentStatus | tempStatus);
+#endif
     return (uint8_t)(currentStatus | (tempStatus & PICO9918_SR0_COLLISION));
   }
   if (currentStatus & PICO9918_SR0_5S)
@@ -132,7 +135,7 @@ void pico9918_frame_update_interrupts(PICO9918_INST_ARG uint8_t tempStatus)
      must not open one at all. Unmasked is sound because the only concurrent writer is
      the host's status-read handler, which clears and syncs for itself. */
   const uint8_t seenStatus = pico9918_frame_status_impl(PICO9918_INST_ONLY);
-  if (frameMergeStatus(seenStatus, tempStatus) == seenStatus &&
+  if (frameMergeStatus(PICO9918_INST seenStatus, tempStatus) == seenStatus &&
       pico9918_interrupt_status_impl(PICO9918_INST_ONLY) == pico9918_frame_int_impl(PICO9918_INST_ONLY))
   {
     return;
@@ -140,7 +143,7 @@ void pico9918_frame_update_interrupts(PICO9918_INST_ARG uint8_t tempStatus)
 
   PICO9918_HOST_ENTER_CRITICAL();
   const uint8_t currentStatus = pico9918_frame_status_impl(PICO9918_INST_ONLY);
-  const uint8_t mergedStatus  = frameMergeStatus(currentStatus, tempStatus);
+  const uint8_t mergedStatus  = frameMergeStatus(PICO9918_INST currentStatus, tempStatus);
 
   pico9918_set_status_impl(PICO9918_INST mergedStatus);
   PICO9918_HOST_STATUS_VISIBLE();
@@ -191,6 +194,13 @@ void pico9918_frame_raise_end_of_frame_int(PICO9918_INST_ONLY_ARG)
 #if PICO9918_V9938_BASE
   /* M4 or M5 selects sprite mode 2, whose table has another layout */
   if (PICO9918_V9938_ACTIVE(tms9918) && (TMS_REGISTER(tms9918, TMS_REG_0) & 0x0C)) named = false;
+#endif
+#if PICO9918_SMS_BASE
+  if (PICO9918_SMS_ACTIVE(tms9918) && (TMS_REGISTER(tms9918, TMS_REG_0) & PICO9918_SMS_R0_M4))
+  {
+    named = false;
+    tempStatus |= PICO9918_SR0_SPRITE_NUM;
+  }
 #endif
 
   if (named)
@@ -255,6 +265,9 @@ pico9918_frame_geometry_t pico9918_frame_geometry(PICO9918_INST_ARG pico9918_fra
 #else
     bool doubleRows         = TMS_REGISTER(tms9918, TMS_REG_0) & TMS_R0_DOUBLE_ROWS;
 #endif
+#if PICO9918_SMS_BASE
+    if (PICO9918_SMS_ACTIVE(tms9918)) doubleRows = false;
+#endif
     display->vPixelScale    = yScale - (bool)doubleRows;
     display->vVirtualPixels = (display->displayPixels / yScale) << (bool)doubleRows;
   }
@@ -271,6 +284,10 @@ pico9918_frame_geometry_t pico9918_frame_geometry(PICO9918_INST_ARG pico9918_fra
   if (PICO9918_V9938_ACTIVE(tms9918))
     pico9918_v_pixels = pico9918_v9938_lines(PICO9918_INST_ONLY)
                         << (yScale > 1 && PICO9918_V9938_IL_EO(tms9918));
+#endif
+#if PICO9918_SMS_BASE
+  /* TRAP: R0 bit 3 shifts the sprites on the SMS, and is not the PICO9918's double rows */
+  if (PICO9918_SMS_ACTIVE(tms9918)) pico9918_v_pixels = pico9918_sms_lines(PICO9918_INST_ONLY);
 #endif
   pico9918_v_border = (display->vVirtualPixels - pico9918_v_pixels) / 2;
 #if PICO9918_V9938_BASE
@@ -359,6 +376,7 @@ pico9918_frame_geometry_t pico9918_frame_end(PICO9918_INST_ARG float tempC, floa
    ahead and reads the palette as each pixel leaves, so a program the horizontal trigger wakes
    colours the line it is woken on: held, that line is converted a slot later, with the GPU
    having had the slot between. Off a board the GPU has its slice between the two instead.
+   An SMS's line is never held either, as its interrupt is for the line after.
    A V9938's line is never held: its interrupt comes a line later, so its palette has no lead to give. */
 #ifdef PICO_BUILD
 #define FRAME_HOLD_LINE 1
@@ -401,10 +419,13 @@ static PICO9918_NOINLINE void __time_critical_func(frameV9938LineInt)(PICO9918_I
 
 /** \brief draw display line \p y as palette indices, if it is in the picture. Returns the microseconds it took */
 PICO9918_INLINE uint32_t frameDrawLine(PICO9918_INST_ARG uint32_t y, uint8_t field,
-                                       const pico9918_scanline_params_t* params, bool v9938)
+                                       const pico9918_scanline_params_t* params, bool v9938, bool sms)
 {
   const uint32_t line = y - pico9918_v_border_impl(PICO9918_INST_ONLY);
 
+#if PICO9918_SMS_BASE
+  if (sms) pico9918_sms_line_start(PICO9918_INST line);
+#endif
   if (y < pico9918_v_border_impl(PICO9918_INST_ONLY)) return 0;
 
   const bool inPicture = line < pico9918_v_pixels_impl(PICO9918_INST_ONLY);
@@ -414,7 +435,7 @@ PICO9918_INLINE uint32_t frameDrawLine(PICO9918_INST_ARG uint32_t y, uint8_t fie
   TMS_STATUS(tms9918, PICO9918_SR_RASTER_LINE) = (uint8_t)line;
 
   /* as the line starts, on every line of the frame, rather than once it is drawn */
-  if (!v9938 && (uint8_t)line && TMS_REGISTER(tms9918, PICO9918_REG_HORZ_INT_LINE) == (uint8_t)line)
+  if (!v9938 && !sms && (uint8_t)line && TMS_REGISTER(tms9918, PICO9918_REG_HORZ_INT_LINE) == (uint8_t)line)
   {
     TMS_STATUS(tms9918, PICO9918_SR_IDENT) |= PICO9918_SR1_HF;
 
@@ -449,6 +470,10 @@ PICO9918_INLINE uint32_t frameDrawLine(PICO9918_INST_ARG uint32_t y, uint8_t fie
 
 #if PICO9918_V9938_BASE
   if (v9938) frameV9938LineInt(PICO9918_INST line);
+#endif
+#if PICO9918_SMS_BASE
+  /* TRAP: Mode 4's unused status bits read 1, which PGA Tour Golf depends on */
+  if (sms && pico9918_display_mode_impl(PICO9918_INST_ONLY) == TMS_MODE_SMS_4) tempStatus |= PICO9918_SR0_SPRITE_NUM;
 #endif
 
   pico9918_frame_update_interrupts(PICO9918_INST tempStatus);
@@ -529,8 +554,13 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
 #else
   const bool v9938 = false;
 #endif
+#if PICO9918_SMS_BASE
+  const bool sms = PICO9918_SMS_ACTIVE(tms9918);
+#else
+  const bool sms = false;
+#endif
 #if FRAME_HOLD_LINE
-  const bool hold = !v9938;
+  const bool hold = !v9938 && !sms;
   if (!hold && y == 0x0fff) return true;
 #endif
 
@@ -551,12 +581,12 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
 #if FRAME_HOLD_LINE
   /* TRAP: the line is converted before frameLineDone, not after. A program that keeps two
      palettes and flips VR24 overwrites this line's as soon as it sees the blanking flag */
-  const uint32_t renderTime = frameDrawLine(PICO9918_INST (y + hold) & 0x0fff, field, params, v9938);
+  const uint32_t renderTime = frameDrawLine(PICO9918_INST (y + hold) & 0x0fff, field, params, v9938, sms);
   const uint8_t* lineSource = hold ? heldLine : pico9918_line_source_impl(PICO9918_INST_ONLY);
   const uint32_t lineBytes  = hold ? heldBytes : pico9918_line_bytes_impl(PICO9918_INST_ONLY);
   const bool packedNibbles  = hold ? heldPacked : framePackedLine(PICO9918_INST_ONLY);
 #else
-  const uint32_t renderTime = frameDrawLine(PICO9918_INST y, field, params, v9938);
+  const uint32_t renderTime = frameDrawLine(PICO9918_INST y, field, params, v9938, sms);
   frameLineDone(PICO9918_INST_ONLY);
   const uint8_t* lineSource = pico9918_line_source_impl(PICO9918_INST_ONLY);
   const uint32_t lineBytes  = pico9918_line_bytes_impl(PICO9918_INST_ONLY);
@@ -622,6 +652,11 @@ bool __time_critical_func(pico9918_frame_scanline)(PICO9918_INST_ARG uint16_t y,
     if (pico9918_palette_dirty(PICO9918_INST_ONLY)) pico9918_palette_regenerate(PICO9918_INST packedNibbles);
 
     // convert all pixel data from color index to the host pixel format
+#if PICO9918_V9958_BASE
+    if (pico9918_v9958_yjk(PICO9918_INST_ONLY))
+      pico9918_v9958_yjk_expand((uint32_t*)(dPixels + leftBorder), lineSource);
+    else
+#endif
 #if PICO9918_TEXT80_8BPP
     if (lineBytes != TMS9918_PIXELS_X)
       PICO9918_EXPAND_INDEXED_WIDE(dPixels + leftBorder, lineSource, lineBytes, pico9918_palette_lut);
