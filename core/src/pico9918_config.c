@@ -263,6 +263,7 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
     /* an F18A's registers, palette and render base are not a settings block's */
     tms9918->configVdpDirty = false;
     tms9918->vdpBase        = PICO9918_BASE_TMS9918;
+    pico9918_active_base_impl(PICO9918_INST_ONLY);
   }
   else
   {
@@ -297,7 +298,13 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
     /* TRAP: the configurator writes byte 15 unlocked, and switching then resets the registers it draws with */
     if (!PICO9918_UNLOCKED(tms9918) && base != tms9918->vdpBase)
     {
-      tms9918->vdpBase = base;
+      tms9918->vdpBase    = base;
+      tms9918->activeBase = base;
+
+      /* TRAP: an unlock can land between the two. Not a critical section: boot runs this on core 0 */
+      PICO9918_CROSS_CORE_FENCE();
+      if (PICO9918_UNLOCKED(tms9918)) tms9918->activeBase = PICO9918_BASE_TMS9918;
+
 #if PICO9918_V9938_BASE
       if (base == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
 #endif

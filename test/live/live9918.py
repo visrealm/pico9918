@@ -722,7 +722,7 @@ def elf_symbols(elf):
 
 
 TMS_FIELDS = ("isUnlocked", "lockedMask", "palDirty", "config", "configDirty", "vram",
-              "gpuAddress", "restart", "flash", "vdpBase", "v9938")
+              "gpuAddress", "restart", "flash", "vdpBase", "activeBase", "v9938")
 CAPTURE_FIELDS = ("request", "frame", "rows", "width", "window", "start", "crc", "seen",
                   "pixels", "skipped", "skippedRows", "lineTimes", "rowPalette")
 

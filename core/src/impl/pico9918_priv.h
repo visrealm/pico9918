@@ -394,6 +394,9 @@ struct pico9918_s
 
   /* runtime base VDP selection (independent of F18A unlock) */
   uint8_t vdpBase; /* PICO9918_BASE_* */
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  uint8_t activeBase; /* vdpBase while the F18A is locked, else PICO9918_BASE_TMS9918 */
+#endif
 
 #if PICO9918_V9938_BASE
   pico9918_v9938_t v9938; /**< the V9938 base's own state */
@@ -603,12 +606,20 @@ PICO9918_INLINE_HOT uint32_t pico9918_cpu_vram_addr_impl(PICO9918_INST_ARG uint3
 PICO9918_INTERNAL
 void pico9918_write_reg_value_impl(PICO9918_INST_ARG uint8_t regSelect, uint8_t value);
 
+/** \brief follow a change of the base or the lock into activeBase */
+PICO9918_INLINE void pico9918_active_base_impl(PICO9918_INST_ONLY_ARG)
+{
+#if PICO9918_V9938_BASE || PICO9918_SMS_BASE
+  tms9918->activeBase = PICO9918_UNLOCKED(tms9918) ? PICO9918_BASE_TMS9918 : tms9918->vdpBase;
+#endif
+}
+
 #if PICO9918_SMS_BASE
 /** \brief the SMS VDP answers: it is the base and the F18A is locked */
-#define PICO9918_SMS_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_SMS && !PICO9918_UNLOCKED(T))
+#define PICO9918_SMS_ACTIVE(T) ((T)->activeBase == PICO9918_BASE_SMS)
 
 /** \brief a base other than the TMS9918A answers, which is the one test the TMS9918A path pays */
-#define PICO9918_BASE_ACTIVE(T) ((T)->vdpBase != PICO9918_BASE_TMS9918 && !PICO9918_UNLOCKED(T))
+#define PICO9918_BASE_ACTIVE(T) ((T)->activeBase != PICO9918_BASE_TMS9918)
 
 void pico9918_sms_write_ctrl(PICO9918_INST_ARG uint8_t data);
 void pico9918_sms_write_cram(PICO9918_INST_ARG uint8_t data);
@@ -621,7 +632,7 @@ uint8_t pico9918_sms_scan_line(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 
 #if PICO9918_V9938_BASE
 /** \brief the V9938 answers: it is the base and the F18A is locked */
-#define PICO9918_V9938_ACTIVE(T) ((T)->vdpBase == PICO9918_BASE_V9938 && !PICO9918_UNLOCKED(T))
+#define PICO9918_V9938_ACTIVE(T) ((T)->activeBase == PICO9918_BASE_V9938)
 /** \brief ports 2 and 3 are the V9938's: MDE1 is wired, so the V9938 answers them */
 #define PICO9918_V9938_PORTS(T) \
   (PICO9918_V9938_ACTIVE(T) && (T)->config[PICO9918_CONF_MDE1_MODE] == PICO9918_MDE1_ACTIVE_HIGH)
@@ -731,7 +742,7 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
   if (PICO9918_BASE_ACTIVE(bus))
   {
 #if PICO9918_V9938_BASE
-    if (bus->vdpBase == PICO9918_BASE_V9938)
+    if (PICO9918_V9938_ACTIVE(bus))
       pico9918_v9938_write_ctrl(PICO9918_INST data);
     else
 #endif

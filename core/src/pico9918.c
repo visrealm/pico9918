@@ -318,6 +318,7 @@ static PICO9918_NOINLINE void vdpRegisterReset(pico9918_t* tms9918)
   tms9918->isUnlocked  = false;
   tms9918->unlockCount = 0;
   tms9918->lockedMask  = 0x07;
+  pico9918_active_base_impl(PICO9918_INST_ONLY);
   memset(&TMS_REGISTER(tms9918, TMS_REG_0), 0, TMS_REGISTERS);
   TMS_REGISTER(tms9918, TMS_REG_1)                     = 0x40;
   TMS_REGISTER(tms9918, TMS_REG_3)                     = 0x10;
@@ -389,6 +390,7 @@ PICO9918_DLLEXPORT void pico9918_set_chip(PICO9918_INST_ARG pico9918_chip_t chip
     tms9918->isUnlocked         = false;
     tms9918->unlockCount        = 0;
     tms9918->lockedMask         = 0x07;
+    pico9918_active_base_impl(PICO9918_INST_ONLY);
     TMS_REGISTER(tms9918, PICO9918_REG_GPU_CONTROL) = 0;
   }
 
@@ -3594,6 +3596,7 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
     {
       tms9918->isUnlocked = unlocked;
       tms9918->lockedMask = unlocked ? 0x3f : 0x07;
+      pico9918_active_base_impl(PICO9918_INST_ONLY);
       tms9918->palDirty   = 1;
       if (unlocked) TMS_REGISTER(tms9918, PICO9918_REG_MAX_SCAN_SPRITES) = MAX_SPRITES - 1;
     }

@@ -119,12 +119,16 @@ class VdpAccess:
     def unlock(self):
         self.write(self.inst + self.off["isUnlocked"], b"\x01")
         self.write(self.inst + self.off["lockedMask"], b"\x3f")
+        if "activeBase" in self.off:
+            self.write(self.inst + self.off["activeBase"], b"\x00")
 
     def lock(self):
         """A scene inherits whatever the last one left behind, so a locked scene
         has to say so rather than assume it."""
         self.write(self.inst + self.off["isUnlocked"], b"\x00")
         self.write(self.inst + self.off["lockedMask"], b"\x07")
+        if "activeBase" in self.off:
+            self.write(self.inst + self.off["activeBase"], self.read(self.inst + self.off["vdpBase"], 1))
 
     def conf(self, index, value=None):
         """One byte of the board's running configuration."""
