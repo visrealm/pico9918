@@ -231,7 +231,7 @@ def text2(t, reg, check):
             reg(i, r[i])
         reg(9, 0x80)
         reg(23, 13)
-        reg(13, 0xF1 if blink else 0)
+        reg(13, 0xF0 if blink else 0)
         reg(1, 0x50)
         t.wait_frames(4)
         rows, data = t.capture()
