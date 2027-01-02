@@ -122,9 +122,11 @@ vdpLoadConfigValues: PROCEDURE
     optValue = VDP_STATUS
     g_mainSkip = 1
     g_canRestart = FALSE
+    g_vdpBases = 1
     IF optValue <> $FF THEN
         g_mainSkip = 1 - (optValue AND 1)
-        IF optValue AND 2 THEN g_canRestart = TRUE
+        g_vdpBases = (optValue AND 7) * 2 + 1
+        IF optValue AND 8 THEN g_canRestart = TRUE
     END IF
     VDP_STATUS_REG0
 #endif

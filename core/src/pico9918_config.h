@@ -78,12 +78,13 @@
 /** \brief vdpBase values - the render base selected by PICO9918_CONF_VDP_BASE */
 #define PICO9918_BASE_TMS9918 0x00 /**< the TMS9918A base, which the F18A unlock extends */
 #define PICO9918_BASE_V9938   0x01 /**< the V9938 base */
-#define PICO9918_BASE_SMS     0x02 /**< the Sega Master System base, a 315-5246 */
+#define PICO9918_BASE_SMS     0x03 /**< the Sega Master System base, a 315-5246 */
 
 /** \brief PICO9918_CONF_CAPS bits. A build that lacks a capability leaves the byte as stored, so
  *         one written by another image can read back set: offer, never rely on, what it says */
 #define PICO9918_CAP_V9938  0x01 /**< PICO9918_CONF_VDP_BASE can select the V9938 */
-#define PICO9918_CAP_REBOOT 0x02 /**< PICO9918_CONF_REBOOT restarts the board */
+#define PICO9918_CAP_SMS    0x04 /**< PICO9918_CONF_VDP_BASE can select the Sega Master System */
+#define PICO9918_CAP_REBOOT 0x08 /**< PICO9918_CONF_REBOOT restarts the board */
 
 #define PICO9918_MDE1_DISABLED    0 /**< PICO9918_CONF_MDE1_MODE: MODE1 is not wired, so the V9938 answers ports 0 and 1 only */
 #define PICO9918_MDE1_ACTIVE_HIGH 1 /**< PICO9918_CONF_MDE1_MODE: MODE1 is wired, active high, so ports 2 and 3 work */

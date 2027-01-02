@@ -247,9 +247,13 @@ static void stored(void)
   pico9918_config_prepare_save(config, 0x10);
   (void)pico9918_config_validate(config, 0x10);
   check("the base", PICO9918_BASE_SMS, config[PICO9918_CONF_VDP_BASE]);
-  config[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_SMS + 1;
-  (void)pico9918_config_validate(config, 0x10);
-  check("a base there is not", PICO9918_BASE_TMS9918, config[PICO9918_CONF_VDP_BASE]);
+
+  for (uint8_t base = PICO9918_BASE_SMS - 1; base <= PICO9918_BASE_SMS + 1; base += 2)
+  {
+    config[PICO9918_CONF_VDP_BASE] = base;
+    check("a base there is not is worth saving", 1, pico9918_config_validate(config, 0x10));
+    check("a base there is not", PICO9918_BASE_TMS9918, config[PICO9918_CONF_VDP_BASE]);
+  }
 }
 
 int main(void)
