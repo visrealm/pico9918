@@ -95,6 +95,9 @@ static void setup(const char* name, uint8_t r0, uint8_t r1)
   reg(7, 0);
   reg(8, 0);
   reg(23, 0);
+  reg(25, 0);
+  reg(26, 0);
+  reg(27, 0);
   status(0);
   status(5);
   if (r0 & 0x0C)
@@ -759,17 +762,277 @@ static void blankedBitmap(void)
   }
 }
 
+static int setBase(uint8_t base)
+{
+  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = base;
+  pico9918_config_apply_now(PICO9918_INST true);
+  if (tms9918->vdpBase == base) return 1;
+  printf("FAIL: base %u did not apply\n", base);
+  return 0;
+}
+
+#if PICO9918_V9958_BASE
+/* source pixel p of the G4 test line is colour (p / 2) % 15 + 1 */
+static unsigned g4Colour(unsigned p)
+{
+  return (p / 2) % 15 + 1;
+}
+
+static void g4Line(uint32_t page)
+{
+  for (unsigned i = 0; i < 128; ++i) vpoke(page + 10 * 128 + i, (uint8_t)(g4Colour(2 * i) * 0x11));
+}
+
+static void hScrollBitmap(void)
+{
+  setup("V9958 G4 R#26", G4, 0);
+  end2(0);
+  g4Line(0);
+  reg(26, 1);
+  const uint8_t* l = line(10);
+  checkAt("rotated", 10, 0, g4Colour(8), l[0]);
+  checkAt("last of the page", 10, 247, g4Colour(255), l[247]);
+  checkAt("wrapped", 10, 248, g4Colour(0), l[248]);
+  checkAt("end", 10, 255, g4Colour(7), l[255]);
+  reg(26, 0x21);
+  checkAt("H08 ignored without SP2", 10, 0, g4Colour(8), line(10)[0]);
+
+  setup("V9958 G4 SP2", G4, 0);
+  end2(0);
+  reg(2, 0x3F);
+  for (unsigned i = 0; i < 128; ++i)
+  {
+    vpoke(10 * 128 + i, 0x11);
+    vpoke(0x8000 + 10 * 128 + i, 0x22);
+  }
+  checkAt("R#2's page", 10, 0, 2, line(10)[0]);
+  reg(25, PICO9918_V9958_R25_SP2);
+  checkAt("even page first", 10, 0, 1, line(10)[0]);
+  reg(26, 1);
+  l = line(10);
+  checkAt("even page", 10, 0, 1, l[0]);
+  checkAt("then odd", 10, 248, 2, l[248]);
+  reg(26, 0x21);
+  l = line(10);
+  checkAt("odd page", 10, 0, 2, l[0]);
+  checkAt("then even", 10, 248, 1, l[248]);
+  reg(2, 0x1F);
+  l = line(10);
+  checkAt("SP2 wants A15", 10, 0, 1, l[0]);
+  checkAt("SP2 wants A15 right", 10, 248, 1, l[248]);
+
+  setup("V9958 G4 R#27", G4, 0);
+  end2(0);
+  g4Line(0);
+  reg(7, 5);
+  reg(27, 3);
+  l = line(10);
+  span("border", l, 10, 0, 2, 5);
+  checkAt("shifted", 10, 3, g4Colour(0), l[3]);
+  checkAt("shifted odd", 10, 5, g4Colour(2), l[5]);
+  checkAt("right edge", 10, 255, g4Colour(252), l[255]);
+  reg(27, 4);
+  l = line(10);
+  span("whole word", l, 10, 0, 3, 5);
+  checkAt("whole word shifted", 10, 4, g4Colour(0), l[4]);
+  reg(27, 7);
+  l = line(10);
+  span("seven", l, 10, 0, 6, 5);
+  checkAt("seven shifted", 10, 7, g4Colour(0), l[7]);
+  checkAt("seven right edge", 10, 255, g4Colour(248), l[255]);
+
+  patt2(0, 0, 0x80);
+  spr2(0, 9, 0, 0, 9);
+  end2(1);
+  checkAt("sprites do not shift", 10, 0, 9, line(10)[0]);
+  reg(25, PICO9918_V9958_R25_MSK);
+  l = line(10);
+  span("MSK covers sprites", l, 10, 0, 7, 5);
+  checkAt("MSK ends", 10, 8, g4Colour(1), l[8]);
+
+  setup("V9958 G5", G5, 0);
+  end2(0);
+  reg(7, 0x09);
+  vpoke(10 * 128 + 4, 0xE4);
+  reg(26, 1);
+  reg(27, 1);
+  l = line(10);
+  checkAt("border pair", 10, 0, 0x21, l[0]);
+  checkAt("16 dots a step, 2 a dot", 10, 1, 0x32, l[1]);
+  checkAt("second pair", 10, 2, 0x11, l[2]);
+
+  setup("V9958 G7", G7, 0);
+  end2(0);
+  reg(7, 0x6A);
+  for (unsigned i = 0; i < 128; ++i)
+  {
+    vpoke(10 * 256 + 2 * i, (uint8_t)i);
+    vpoke(10 * 256 + 2 * i + 1, (uint8_t)(0x80 | i));
+  }
+  reg(26, 1);
+  reg(27, 2);
+  l = line(10);
+  span("GRB border", l, 10, 0, 1, 0x6A);
+  checkAt("planar rotated", 10, 2, 4, l[2]);
+  checkAt("planar rotated odd", 10, 3, 0x84, l[3]);
+  checkAt("planar wrapped", 10, 250, 0, l[250]);
+}
+
+static void hScrollTiles(void)
+{
+  setup("V9958 G1 R#26", G1, 0);
+  spr1(0, 208, 0, 0, 0);
+  reg(3, 0x80);
+  reg(4, 0x01);
+  for (unsigned k = 0; k < 32; ++k)
+  {
+    vpoke(0x7C00 + k, (uint8_t)(8 * k));
+    vpoke(0x800 + 64 * k, 0xFF);
+    vpoke(0x2000 + k, (uint8_t)(((k % 14 + 2) << 4) | 1));
+  }
+  reg(26, 1);
+  const uint8_t* l = line(0);
+  span("tile 1 first", l, 0, 0, 7, 3);
+  checkAt("tile 31", 0, 240, (31 % 14) + 2, l[240]);
+  span("tile 0 wraps", l, 0, 248, 255, 2);
+
+  reg(26, 0);
+  reg(7, 0x05);
+  reg(27, 2);
+  l = line(0);
+  span("border", l, 0, 0, 1, 5);
+  span("tile 0 shifted", l, 0, 2, 9, 2);
+  checkAt("tile 1", 0, 10, 3, l[10]);
+
+  setup("V9958 G1 SP2", G1, 0);
+  spr1(0, 208, 0, 0, 0);
+  reg(2, 0x3F);
+  reg(3, 0x80);
+  reg(4, 0x01);
+  vpoke(0x800 + 64 * 1, 0xFF);
+  vpoke(0x800 + 64 * 2, 0xFF);
+  vpoke(0x2000, 0x31);
+  for (unsigned k = 0; k < 32; ++k)
+  {
+    vpoke(0x7C00 + k, 8);
+    vpoke(0xFC00 + k, 16);
+  }
+  vpoke(0x2001, 0x41);
+  vpoke(0x2002, 0x51);
+  checkAt("R#2's table", 0, 0, 5, line(0)[0]);
+  reg(25, PICO9918_V9958_R25_SP2);
+  reg(26, 1);
+  l = line(0);
+  checkAt("A15 clear first", 0, 0, 4, l[0]);
+  checkAt("then A15 set", 0, 248, 5, l[248]);
+  reg(26, 0x21);
+  l = line(0);
+  checkAt("A15 set first", 0, 0, 5, l[0]);
+  checkAt("then A15 clear", 0, 248, 4, l[248]);
+}
+
+static void hScrollText(void)
+{
+  setup("V9958 TEXT1", 0, 0x10);
+  reg(4, 0x01);
+  reg(7, 0xF4);
+  vpoke(0x800 + 8, 0xFC);
+  for (unsigned k = 0; k < 40; ++k) vpoke(0x7C00 + k, 1);
+  reg(26, 5);
+  reg(27, 3);
+  const uint8_t* l = line(0);
+  span("left", l, 0, 0, 10, 4);
+  span("text, R#26 ignored", l, 0, 11, 247, 15);
+  span("right border holds", l, 0, 248, 255, 4);
+}
+
+static int clamp5(int v, int d)
+{
+  v = (v < 0 ? 0 : v > 31 ? 31 : v) + d;
+  return (v > 31 ? 31 : v) >> 1;
+}
+
+/* the colour at an even line's dot x, where the lost fifth bit dithers in on odd dots */
+static uint32_t yjkDot(unsigned x, int y, int j, int k)
+{
+  const int d = x & 1;
+  const int r = clamp5(y + j, d), g = clamp5(y + k, d), b = clamp5((5 * y - 2 * j - k + 2) >> 2, d);
+  return PICO9918_PIXEL_PAIR(PICO9918_PIXEL_FROM_RGB12((uint16_t)(r | (g << 12) | (b << 8))));
+}
+
+/* four dots from Y and a signed 6-bit J and K, as the databook lays them out */
+static void yjkGroup(unsigned x, const int y[4], int j, int k, unsigned aMask)
+{
+  const unsigned low[4] = {(unsigned)k & 7, ((unsigned)k >> 3) & 7, (unsigned)j & 7, ((unsigned)j >> 3) & 7};
+  for (unsigned q = 0; q < 4; ++q)
+  {
+    const unsigned dot = x + q;
+    const uint8_t b    = (uint8_t)((y[q] << 3) | low[q] | ((aMask >> q) & 1 ? 8 : 0));
+    vpoke(10 * 256 + dot, b);
+  }
+}
+
+static void yjk(void)
+{
+  uint32_t out[TMS9918_PIXELS_X];
+  static const int ys[4]  = {4, 12, 20, 28};
+  static const int yae[4] = {16, 5 << 1, 20, 9 << 1};
+
+  setup("V9958 YJK", G7, 0);
+  end2(0);
+  yjkGroup(0, ys, -3, 5, 0);
+  yjkGroup(4, ys, 31, -32, 0);
+  reg(25, PICO9918_V9958_R25_YJK);
+  pico9918_palette_regenerate(PICO9918_INST false);
+  const uint8_t* l = line(10);
+  pico9918_v9958_yjk_expand(out, l);
+  for (unsigned q = 0; q < 4; ++q)
+  {
+    checkAt("YJK", 10, q, 1, out[q] == yjkDot(q, ys[q], -3, 5));
+    checkAt("YJK clamped", 10, 4 + q, 1, out[4 + q] == yjkDot(4 + q, ys[q], 31, -32));
+  }
+
+  reg(16, 5);
+  pico9918_write_port(PICO9918_INST 2, 0x70);
+  pico9918_write_port(PICO9918_INST 2, 0x00);
+  reg(16, 9);
+  pico9918_write_port(PICO9918_INST 2, 0x07);
+  pico9918_write_port(PICO9918_INST 2, 0x07);
+  yjkGroup(0, yae, 2, -1, 0x0A);
+  reg(25, PICO9918_V9958_R25_YJK | PICO9918_V9958_R25_YAE);
+  pico9918_palette_regenerate(PICO9918_INST false);
+  l = line(10);
+  pico9918_v9958_yjk_expand(out, l);
+  checkAt("YAE colour dot", 10, 0, 1, out[0] == yjkDot(0, 16, 2, -1));
+  checkAt("YAE palette dot", 10, 1, 5, l[1]);
+  checkAt("YAE palette colour", 10, 1, 1, out[1] == pico9918_palette_lut[5]);
+  checkAt("YAE colour dot, A clear", 10, 2, 1, out[2] == yjkDot(2, 20, 2, -1));
+  checkAt("YAE second palette dot", 10, 3, 9, l[3]);
+
+  patt2(0, 0, 0x80);
+  spr2(0, 9, 4, 0, 9);
+  end2(1);
+  l = line(10);
+  checkAt("sprite takes the palette", 10, 4, 9, l[4]);
+  pico9918_v9958_yjk_expand(out, l);
+  checkAt("sprite colour", 10, 4, 1, out[4] == pico9918_palette_lut[9]);
+
+  end2(0);
+  reg(25, PICO9918_V9958_R25_YJK);
+  reg(7, 0x6A);
+  reg(27, 2);
+  l = line(10);
+  pico9918_v9958_yjk_expand(out, l);
+  checkAt("shifted border", 10, 0, 1, out[0] == pico9918_v9938_border(PICO9918_INST_ONLY));
+  checkAt("group shifted whole", 10, 2, 1, out[2] == yjkDot(0, 16, 2, -1));
+}
+#endif
+
 int main(void)
 {
   pico9918_init();
-  pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_VDP_BASE] = PICO9918_BASE_V9938;
   pico9918_config(PICO9918_INST_ONLY)[PICO9918_CONF_MDE1_MODE] = PICO9918_MDE1_ACTIVE_HIGH;
-  pico9918_config_apply_now(PICO9918_INST true);
-  if (tms9918->vdpBase != PICO9918_BASE_V9938)
-  {
-    printf("FAIL: the V9938 base did not apply\n");
-    return 1;
-  }
+  if (!setBase(PICO9918_BASE_V9938)) return 1;
 
   perLineColour();
   ninthSprite();
@@ -787,6 +1050,14 @@ int main(void)
   verticalAdjust();
   f18aLeftovers();
   blankedBitmap();
+
+#if PICO9918_V9958_BASE
+  if (!setBase(PICO9918_BASE_V9958)) return 1;
+  hScrollBitmap();
+  hScrollTiles();
+  hScrollText();
+  yjk();
+#endif
 
   if (failures)
   {

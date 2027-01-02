@@ -32,6 +32,9 @@
 #define PICO9918_V9938_REG_ADJUST      18
 #define PICO9918_V9938_REG_BURST       20
 #define PICO9918_V9938_REG_VSCROLL     23
+#define PICO9918_V9958_REG_CTRL        25
+#define PICO9918_V9958_REG_HSCROLL_HI  26
+#define PICO9918_V9958_REG_HSCROLL_LO  27
 #define PICO9918_V9938_REG_ARG         45
 #define PICO9918_V9938_REG_CMD         46
 #define PICO9918_V9938_R10_COLOR_HI    0x07
@@ -42,6 +45,11 @@
 #define PICO9918_V9938_R8_SPD          0x02
 #define PICO9918_V9938_R9_LN           0x80
 #define PICO9918_V9938_R9_EO           0x04
+#define PICO9918_V9958_R25_CMD         0x40
+#define PICO9918_V9958_R25_YAE         0x10
+#define PICO9918_V9958_R25_YJK         0x08
+#define PICO9918_V9958_R25_MSK         0x02
+#define PICO9918_V9958_R25_SP2         0x01
 
 /* S#2 */
 #define PICO9918_V9938_S2_TR 0x80
@@ -50,6 +58,9 @@
 #define PICO9918_V9938_S2_BD 0x10
 #define PICO9918_V9938_S2_EO 0x02
 #define PICO9918_V9938_S2_CE 0x01
+
+/* S#1 bits 1-5: 0 on a V9938, 2 on a V9958 */
+#define PICO9918_V9958_S1_ID 0x04
 
 /** \brief the command in flight, and the time the rendered lines have given it */
 typedef struct
@@ -66,6 +77,9 @@ typedef struct
   uint8_t pending;  /**< a host transfer byte that arrived before its command */
   uint8_t pshift;   /**< pixels per byte as a shift: 0 in G7, 2 in G5, else 1 */
   uint8_t planar;   /**< 1 in G6 and G7 */
+#if PICO9918_V9958_BASE
+  uint8_t yshift; /**< a row's bytes as a shift: 8 outside the bitmap modes, else 7 */
+#endif
   uint8_t cmask;    /**< a pixel's colour bits */
   int8_t xstep;     /**< the step along X, signed by DIX */
   int8_t systep;    /**< the source's step down each row, signed by DIY */

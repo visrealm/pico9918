@@ -433,7 +433,7 @@ PICO9918_DLLEXPORT void __time_critical_func(pico9918_reset)(PICO9918_INST_ONLY_
     PICO9918_PRAM(tms9918)[i] = __builtin_bswap16(defaultPalette[i]);
   }
 #if PICO9918_V9938_BASE
-  if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+  if (PICO9918_V99X8_BASE(tms9918->vdpBase)) pico9918_v9938_reset(PICO9918_INST_ONLY);
 #endif
 #if PICO9918_SMS_BASE
   if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);
@@ -2551,6 +2551,55 @@ LOCKED_ROW_CLONE(rowLockedGm1, false, false)
 LOCKED_ROW_CLONE(rowLockedGm2, true, false)
 LOCKED_ROW_CLONE(rowLockedMcm, false, true)
 
+#if PICO9918_V9958_BASE
+/* TRAP: the renderer, not the clones. A second caller stops the scanline inlining them */
+static inline void lockedRow(PICO9918_INST_ARG TableAddr rowNamesAddr, TableAddr colorTableAddr, uint8_t* pixels,
+                             const TileRowAddr* addr, const bool gm2, const bool mcm)
+{
+  if (gm2)
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, true, false);
+  else if (mcm)
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, false, true);
+  else
+    renderTileRowLocked(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, addr, false, false);
+}
+
+/** \brief a V9958 tile row: R#26 rotates it a tile a step, across both name tables with SP2 */
+static PICO9918_NOINLINE void __time_critical_func(v9958TileRow)(PICO9918_INST_ARG TableAddr rowNamesAddr,
+                                                                 TableAddr colorTableAddr, uint8_t* pixels,
+                                                                 const TileRowAddr* addr, const bool gm2,
+                                                                 const bool mcm)
+{
+  const uint8_t r26     = TMS_REGISTER(tms9918, PICO9918_V9958_REG_HSCROLL_HI);
+  const uint32_t split  = (GRAPHICS_NUM_COLS - (r26 & 0x1F)) * 8;
+  const TableAddr even  = rowNamesAddr &
+                         ((TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_SP2) ? ~0x8000u : ~0u);
+  const TableAddr left  = (r26 & 0x20) ? rowNamesAddr : even;
+  const TableAddr right = (r26 & 0x20) ? even : rowNamesAddr;
+
+  uint8_t* const first  = (split == TMS9918_PIXELS_X) ? pixels : tms9918->tileLayer1Buffer;
+  uint8_t* const second = (right == left) ? first : tms9918->tileLayer2Buffer;
+  const uint32_t pages  = (first == pixels || second == first) ? 1 : 2;
+
+  for (uint32_t p = 0; p < pages; ++p)
+    lockedRow(PICO9918_INST p ? right : left, colorTableAddr, p ? second : first, addr, gm2, mcm);
+
+  if (first != pixels)
+  {
+    PICO9918_COPY_SET_SRC(PICO9918_COPY, first + TMS9918_PIXELS_X - split);
+    PICO9918_COPY_SET_DST(PICO9918_COPY, pixels);
+    PICO9918_COPY_TRIGGER(PICO9918_COPY, split / 4);
+    PICO9918_COPY_WAIT(PICO9918_COPY);
+    PICO9918_COPY_SET_SRC(PICO9918_COPY, second);
+    PICO9918_COPY_SET_DST(PICO9918_COPY, pixels + split);
+    PICO9918_COPY_TRIGGER(PICO9918_COPY, (TMS9918_PIXELS_X - split) / 4);
+    PICO9918_COPY_WAIT(PICO9918_COPY);
+  }
+
+  pico9918_v9958_shift(PICO9918_INST pixels, TMS9918_PIXELS_X / 4);
+}
+#endif
+
 /* one F18A tile row into the layer buffer.
  *
  * isTile2, ecm and gm2 arrive as literals from the wrappers below, so both per-tile switch chains
@@ -3414,6 +3463,11 @@ static uint8_t __time_critical_func(graphics_i_scan_line)(PICO9918_INST_ARG uint
 
     if (PICO9918_DRAWS(tms9918, PICO9918_SUPPRESS_TILE1))
     {
+#if PICO9918_V9958_BASE
+      if (PICO9918_V9958(tms9918))
+        v9958TileRow(PICO9918_INST rowNamesAddr, colorTableAddr, pixels, &addr, gm2, mcm);
+      else
+#endif
       if (gm2)
         rowLockedGm2(PICO9918_INST rowNamesAddr, colorTableAddr, 0, 0, pixels, &addr);
       else if (mcm)
@@ -3545,6 +3599,9 @@ PICO9918_DLLEXPORT uint8_t __time_critical_func(pico9918_scan_line)(PICO9918_INS
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+#if PICO9918_V9958_BASE
+    if (PICO9918_V9958(tms9918)) pico9918_v9958_edge(PICO9918_INST pixels);
+#endif
   }
 #if PICO9918_V9938_BASE
   else if (pico9918_cached_mode >= TMS_MODE_V9938_G5 && pico9918_cached_mode <= TMS_MODE_V9938_G7)
@@ -3670,7 +3727,7 @@ void __time_critical_func(pico9918_write_reg_value_impl)(PICO9918_INST_ARG uint8
       if (value & 0x40)
       {
 #if PICO9918_V9938_BASE
-        if (tms9918->vdpBase == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+        if (PICO9918_V99X8_BASE(tms9918->vdpBase)) pico9918_v9938_reset(PICO9918_INST_ONLY);
 #endif
 #if PICO9918_SMS_BASE
         if (tms9918->vdpBase == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);

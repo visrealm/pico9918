@@ -42,7 +42,7 @@ LIVE_FIELDS = tuple(name for name, _ in LIVE_WINDOWS.values())
 # The V9938 base, per pico9918_config.h and v9938_render.c: its M1-M5 mode bits, the modes
 # whose 256-byte line carries two pixels a byte, and G7, whose bytes are GRB332 colours
 # rather than palette indices. GRB332 to 12-bit RGB as rgb12FromGrb332 does it.
-V9938_BASE = 1
+V99X8_BASES = (1, 2)
 V9938_G7 = 0x1C
 V9938_PAIRED = (0x09, 0x10, 0x14)
 GRB332_PALETTE = [bytes((((c >> 2 & 7) << 1 | (c >> 2 & 7) >> 2) * 17, ((c >> 5) << 1 | (c >> 5) >> 2) * 17,
@@ -147,7 +147,7 @@ class VdpAccess:
         pram = self.read(self.at(VRAM_PRAM), 64 * 2)   # 0xFRGB, big-endian
         pal = rgb_palette(struct.unpack_from(">H", pram, i * 2)[0] for i in range(64))
         regs = self.regs()
-        if "vdpBase" in self.off and self.read(self.inst + self.off["vdpBase"], 1)[0] == V9938_BASE:
+        if "vdpBase" in self.off and self.read(self.inst + self.off["vdpBase"], 1)[0] in V99X8_BASES:
             mode = ((regs[0] & 0x0E) << 1) | ((regs[1] & 0x08) >> 2) | ((regs[1] & 0x10) >> 4)
             packed = width == PIXELS_X and mode in V9938_PAIRED
             vscale = 2

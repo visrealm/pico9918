@@ -135,6 +135,45 @@ static const uint16_t unitCost[3][9] = {
   {390, 488, 390, 537, 0, 0, 186, 377, 331},
 };
 
+#if PICO9918_V9958_BASE
+/** \brief G4, G5, G6, the V9958's non-bitmap layout and G7, by cmdMode less 3 */
+static const struct
+{
+  uint8_t pshift; /**< pixels per byte as a shift */
+  uint8_t planar; /**< interleaved across the two 64KB banks */
+  uint8_t yshift; /**< a row's bytes as a shift */
+  uint16_t xmask; /**< X wraps here */
+} modeShape[5] = {{1, 0, 7, 255}, {2, 0, 7, 511}, {1, 1, 7, 511}, {0, 0, 8, 255}, {0, 1, 7, 255}};
+
+#define CMD_NON_BITMAP 6
+#define ROW_SHIFT(C)   ((C)->yshift)
+
+/** \brief R#0's M5 M4 M3 in G4, G5, G6 and G7, CMD_NON_BITMAP elsewhere under the V9958's R#25 CMD, else 0 */
+static PICO9918_NOINLINE uint8_t __time_critical_func(cmdMode)(PICO9918_INST_ONLY_ARG)
+{
+  if (!(TMS_REGISTER(tms9918, TMS_REG_1) & 0x18))
+  {
+    const uint8_t m = (TMS_REGISTER(tms9918, TMS_REG_0) >> 1) & 7;
+    if ((0xB8 >> m) & 1) return m;
+  }
+
+  /* TRAP: no base test. Only a V9958 stores R#25, and the V9938 reset clears it */
+  return (TMS_REGISTER(tms9918, PICO9918_V9958_REG_CTRL) & PICO9918_V9958_R25_CMD) ? CMD_NON_BITMAP : 0;
+}
+
+/** \brief the byte holding pixel (x, y), in VRAM or with \p ext in expansion RAM */
+static inline uint32_t addrOf(const pico9918_v9938_cmd_t* c, uint32_t x, uint32_t y, bool ext)
+{
+  const uint32_t b   = (x & c->xmask) >> c->pshift;
+  const uint32_t row = (b >> c->planar) | (y << c->yshift);
+  if (!ext) return ((b & c->planar) << 16) | (row & (0x1FFFFu >> c->planar));
+#if PICO9918_EXP_RAM
+  return 0x20000u | (row & 0xFFFFu);
+#else
+  return CMD_NO_ADDR;
+#endif
+}
+#else
 /** \brief G4, G5, G6 and G7, by R#0's M5 M4 M3 less 3 */
 static const struct
 {
@@ -143,17 +182,10 @@ static const struct
   uint16_t xmask; /**< X wraps here */
 } modeShape[5] = {{1, 0, 255}, {2, 0, 511}, {1, 1, 511}, {0, 0, 0}, {0, 1, 255}};
 
-/** \brief the shape of the bitmap mode in \p mode, R#0's M5 M4 M3 */
-static inline void setShape(pico9918_v9938_cmd_t* c, uint8_t mode)
-{
-  c->pshift = modeShape[mode - 3].pshift;
-  c->planar = modeShape[mode - 3].planar;
-  c->xmask  = modeShape[mode - 3].xmask;
-  c->cmask  = (uint8_t)(0xFF >> (8 - (8 >> c->pshift)));
-}
+#define ROW_SHIFT(C) 7
 
 /** \brief R#0's M5 M4 M3 in G4, G5, G6 and G7, else 0: commands only run in the bitmap modes */
-static inline uint8_t bitmapMode(PICO9918_INST_ONLY_ARG)
+static inline uint8_t cmdMode(PICO9918_INST_ONLY_ARG)
 {
   if (TMS_REGISTER(tms9918, TMS_REG_1) & 0x18) return 0;
   const uint8_t m = (TMS_REGISTER(tms9918, TMS_REG_0) >> 1) & 7;
@@ -170,6 +202,25 @@ static inline uint32_t addrOf(const pico9918_v9938_cmd_t* c, uint32_t x, uint32_
 #else
   return CMD_NO_ADDR;
 #endif
+}
+#endif
+
+/** \brief the shape of the cmdMode \p mode */
+static inline void setShape(pico9918_v9938_cmd_t* c, uint8_t mode)
+{
+  c->pshift = modeShape[mode - 3].pshift;
+  c->planar = modeShape[mode - 3].planar;
+#if PICO9918_V9958_BASE
+  c->yshift = modeShape[mode - 3].yshift;
+#endif
+  c->xmask  = modeShape[mode - 3].xmask;
+  c->cmask  = (uint8_t)(0xFF >> (8 - (8 >> c->pshift)));
+}
+
+/** \brief where row \p y starts, in VRAM or in each bank */
+static inline uint32_t rowAddr(const pico9918_v9938_cmd_t* c, uint32_t y)
+{
+  return (y << ROW_SHIFT(c)) & (0x1FFFFu >> c->planar);
 }
 
 /** \brief a byte, 0xFF where nothing is there */
@@ -394,14 +445,14 @@ static PICO9918_NOINLINE void __time_critical_func(transferEvent)(PICO9918_INST_
   if (!IS_TRANSFER(c->op)) return;
 
   c->pending = 0;
-  if (!bitmapMode(PICO9918_INST_ONLY) || !transferUnit(PICO9918_INST c)) finish(PICO9918_INST c);
+  if (!cmdMode(PICO9918_INST_ONLY) || !transferUnit(PICO9918_INST c)) finish(PICO9918_INST c);
 }
 
 /** \brief R#46 written: latch the parameters and start command \p value >> 4 */
 static void __time_critical_func(start)(PICO9918_INST_ARG pico9918_v9938_cmd_t* c, uint8_t value)
 {
   const uint8_t op   = value >> 4;
-  const uint8_t mode = bitmapMode(PICO9918_INST_ONLY);
+  const uint8_t mode = cmdMode(PICO9918_INST_ONLY);
 
   if (op < OP_POINT || !mode)
   {
@@ -512,7 +563,7 @@ static bool PICO9918_IN_FLASH_FUNC(cmdRun)(PICO9918_INST_ARG pico9918_v9938_cmd_
   const uint32_t produced = c->produced;
 
   if (IS_TRANSFER(c->op)) return true;
-  if (!bitmapMode(PICO9918_INST_ONLY))
+  if (!cmdMode(PICO9918_INST_ONLY))
   {
     finish(PICO9918_INST c);
     return false;
@@ -553,13 +604,15 @@ static void PICO9918_IN_FLASH_FUNC(hmmvRows)(PICO9918_INST_ARG pico9918_v9938_cm
   const uint32_t b0 = ((c->dx & c->xmask) >> c->pshift) - ((c->xstep < 0) ? n - 1 : 0);
 
   const int32_t first = (c->dystep < 0) ? c->dy - c->lines + 1 : c->dy;
-  if (b0 == 0 && n == (128u << c->planar) && first >= 0 && (uint32_t)first + c->lines <= (1024u >> c->planar))
+  const uint32_t rowShift = ROW_SHIFT(c);
+  if (b0 == 0 && n == (1u << rowShift << c->planar) && first >= 0 &&
+      (uint32_t)first + c->lines <= (0x20000u >> c->planar >> rowShift))
   {
     GPU_COST(COST_FULL, 1);
     GPU_COST(COST_FULL_BYTE, c->lines * n);
-    uint8_t* const at = tms9918->vram.bytes + ((uint32_t)first << 7);
-    memset(at, c->color, (uint32_t)c->lines << 7);
-    if (c->planar) memset(at + 0x10000, c->color, (uint32_t)c->lines << 7);
+    uint8_t* const at = tms9918->vram.bytes + ((uint32_t)first << rowShift);
+    memset(at, c->color, (uint32_t)c->lines << rowShift);
+    if (c->planar) memset(at + 0x10000, c->color, (uint32_t)c->lines << rowShift);
     c->dy += c->dystep * c->lines;
     c->ny -= c->lines;
     c->lines = 0;
@@ -571,7 +624,7 @@ static void PICO9918_IN_FLASH_FUNC(hmmvRows)(PICO9918_INST_ARG pico9918_v9938_cm
   GPU_COST(COST_HMMV_BYTE, c->lines * n);
   for (; c->lines; --c->lines, --c->ny, c->dy += c->dystep)
   {
-    uint8_t* const row = tms9918->vram.bytes + ((((uint32_t)c->dy) & (1023u >> c->planar)) << 7);
+    uint8_t* const row = tms9918->vram.bytes + rowAddr(c, (uint32_t)c->dy);
     if (!c->planar)
     {
       memset(row + b0, c->color, n);
@@ -727,7 +780,7 @@ static bool PICO9918_IN_FLASH_FUNC(drawContext)(PICO9918_INST_ARG gpu_draw_t* g,
   }
   else
   {
-    const uint8_t mode = bitmapMode(PICO9918_INST_ONLY);
+    const uint8_t mode = cmdMode(PICO9918_INST_ONLY);
     if (!mode) return false;
     setShape(c, mode);
   }
@@ -1000,7 +1053,7 @@ PICO9918_INLINE_HOT void span(PICO9918_INST_ARG const gpu_draw_t* g, uint8_t fil
     return;
   }
 
-  uint8_t* const row  = tms9918->vram.bytes + (g->stride ? (g->base + y * g->stride) & 0x3FFF : (y & (1023u >> c->planar)) << 7);
+  uint8_t* const row  = tms9918->vram.bytes + (g->stride ? (g->base + y * g->stride) & 0x3FFF : rowAddr(c, y));
   const uint32_t ps   = c->pshift, last = (1u << ps) - 1, bpp = 8u >> ps, pl = c->planar;
   const uint8_t lead  = (uint8_t)(0xFFu >> ((x0 & last) * bpp)), trail = (uint8_t)(0xFF00u >> (((x1 & last) + 1) * bpp));
   int32_t b = (int32_t)(x0 >> ps), e = (int32_t)(x1 >> ps);

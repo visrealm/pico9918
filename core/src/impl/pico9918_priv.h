@@ -632,9 +632,19 @@ void pico9918_sms_line_start(PICO9918_INST_ARG uint32_t line);
 uint8_t pico9918_sms_scan_line(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 #endif
 
+#if PICO9918_V9958_BASE
+/** \brief \p B is the V9938 or the V9958 base */
+#define PICO9918_V99X8_BASE(B) ((uint8_t)((B) - PICO9918_BASE_V9938) < 2)
+/** \brief the active V9938 base has the V9958's additions */
+#define PICO9918_V9958(T) ((T)->activeBase == PICO9918_BASE_V9958)
+#else
+#define PICO9918_V99X8_BASE(B) ((B) == PICO9918_BASE_V9938)
+#define PICO9918_V9958(T)      0
+#endif
+
 #if PICO9918_V9938_BASE
-/** \brief the V9938 answers: it is the base and the F18A is locked */
-#define PICO9918_V9938_ACTIVE(T) ((T)->activeBase == PICO9918_BASE_V9938)
+/** \brief the V9938 or V9958 answers: it is the base and the F18A is locked */
+#define PICO9918_V9938_ACTIVE(T) PICO9918_V99X8_BASE((T)->activeBase)
 /** \brief ports 2 and 3 are the V9938's: MDE1 is wired, so the V9938 answers them */
 #define PICO9918_V9938_PORTS(T) \
   (PICO9918_V9938_ACTIVE(T) && (T)->config[PICO9918_CONF_MDE1_MODE] == PICO9918_MDE1_ACTIVE_HIGH)
@@ -705,6 +715,12 @@ void pico9918_v9938_frame(PICO9918_INST_ONLY_ARG);
 void pico9918_v9938_text2_blink(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 uint8_t pico9918_v9938_sprites(PICO9918_INST_ARG uint32_t y, uint8_t* pixels);
 void pico9918_v9938_collide(PICO9918_INST_ARG uint32_t x, uint32_t hits, uint32_t y, uint32_t status);
+#if PICO9918_V9958_BASE
+void pico9918_v9958_shift(PICO9918_INST_ARG uint8_t* pixels, uint32_t words);
+void pico9918_v9958_edge(PICO9918_INST_ARG uint8_t* pixels);
+bool pico9918_v9958_yjk(PICO9918_INST_ONLY_ARG);
+void pico9918_v9958_yjk_expand(uint32_t* dst, const uint8_t* src);
+#endif
 
 void pico9918_v9938_cmd_write(PICO9918_INST_ARG uint8_t reg, uint8_t value);
 void pico9918_v9938_cmd_gpu(PICO9918_INST_ONLY_ARG);
@@ -802,7 +818,7 @@ PICO9918_INLINE_HOT void pico9918_write_addr_impl(PICO9918_INST_ARG uint8_t data
  */
 PICO9918_INLINE bool pico9918_status_select_active(PICO9918_INST_ONLY_ARG)
 {
-  return PICO9918_UNLOCKED(tms9918) || (tms9918->vdpBase == PICO9918_BASE_V9938);
+  return PICO9918_UNLOCKED(tms9918) || PICO9918_V99X8_BASE(tms9918->vdpBase);
 }
 
 /**

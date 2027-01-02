@@ -24,6 +24,9 @@ enum
 #if PICO9918_V9938_BASE
                 | PICO9918_CAP_V9938
 #endif
+#if PICO9918_V9958_BASE
+                | PICO9918_CAP_V9958
+#endif
 #if PICO9918_SMS_BASE
                 | PICO9918_CAP_SMS
 #endif
@@ -279,7 +282,7 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
       TMS_REGISTER(tms9918, PICO9918_REG_MAX_SCAN_SPRITES) = pico9918_scan_sprite_limit(tms9918);
 
 #if PICO9918_V9938_BASE
-      if (tms9918->config[PICO9918_CONF_VDP_BASE] != PICO9918_BASE_V9938)
+      if (!PICO9918_V99X8_BASE(configBase(tms9918->config)))
 #endif
       {
         for (int i = 0; i < 16; ++i)
@@ -306,7 +309,7 @@ void pico9918_config_apply(PICO9918_INST_ONLY_ARG)
       if (PICO9918_UNLOCKED(tms9918)) tms9918->activeBase = PICO9918_BASE_TMS9918;
 
 #if PICO9918_V9938_BASE
-      if (base == PICO9918_BASE_V9938) pico9918_v9938_reset(PICO9918_INST_ONLY);
+      if (PICO9918_V99X8_BASE(base)) pico9918_v9938_reset(PICO9918_INST_ONLY);
 #endif
 #if PICO9918_SMS_BASE
       if (base == PICO9918_BASE_SMS) pico9918_sms_reset(PICO9918_INST_ONLY);

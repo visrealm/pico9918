@@ -18,11 +18,14 @@
 
 #include <string.h>
 
-/** \brief the bits of R#0-R#23 a V9938 implements */
-static const uint8_t regValueMask[24] = {
+/** \brief the bits of R#0-R#23 a V9938 implements, and of R#25-R#27 a V9958 adds */
+static const uint8_t regValueMask[] = {
   0x7E, 0x7F, 0x7F, 0xFF, 0x3F, 0xFF, 0x3F, 0xFF, /* R#0-R#7 */
   0xFB, 0xBF, PICO9918_V9938_R10_COLOR_HI, PICO9918_V9938_R11_SPR_ATTR_HI, 0xFF, 0xFF, 0x07, 0x0F, /* R#8-R#15 */
   0x0F, 0xBF, 0xFF, 0xFF, 0x3F, 0x3F, 0x3F, 0xFF, /* R#16-R#23 */
+#if PICO9918_V9958_BASE
+  0x00, 0x7F, 0x3F, 0x07, /* R#24-R#27 */
+#endif
 };
 
 /** TRAP: the TI-99/4A console writes R#2=F0, R#4=F9, R#5=86 and R#6=F8 at power-up; a TMS9918A
@@ -124,7 +127,15 @@ void __time_critical_func(pico9918_v9938_write_reg)(PICO9918_INST_ARG uint8_t re
     }
     return;
   }
+#if PICO9918_V9958_BASE
+  if (reg >= 24)
+  {
+    if (PICO9918_V9958(tms9918) && reg >= 25 && reg <= 27) TMS_REGISTER(tms9918, reg) = value & regValueMask[reg];
+    return;
+  }
+#else
   if (reg >= 24) return;
+#endif
 
   value &= regValueMask[reg];
 
@@ -208,7 +219,9 @@ uint8_t __time_critical_func(pico9918_v9938_status_peek)(PICO9918_INST_ARG uint8
   switch (reg)
   {
   case 0: return TMS_STATUS(tms9918, PICO9918_SR_STATUS);
-  case 1: return TMS_STATUS(tms9918, PICO9918_SR_IDENT) & PICO9918_SR1_HF;
+  case 1:
+    return (uint8_t)((TMS_STATUS(tms9918, PICO9918_SR_IDENT) & PICO9918_SR1_HF) |
+                     (PICO9918_V9958(tms9918) ? PICO9918_V9958_S1_ID : 0));
   case 2:
   {
     /* bits 2 and 3 always read 1 */
@@ -278,7 +291,7 @@ void pico9918_v9938_reset(PICO9918_INST_ONLY_ARG)
   memset(&tms9918->v9938, 0, sizeof(tms9918->v9938));
   tms9918->v9938HybridKey = 0;
   tms9918->v9938Hybrid    = 0;
-  memset(&TMS_REGISTER(tms9918, 0), 0, 24);
+  memset(&TMS_REGISTER(tms9918, 0), 0, sizeof(regValueMask));
   memset(&TMS_REGISTER(tms9918, 32), 0, 15);
   TMS_REGISTER(tms9918, PICO9918_V9938_REG_BURST + 1) = 0x3B;
   TMS_REGISTER(tms9918, PICO9918_V9938_REG_BURST + 2) = 0x05;

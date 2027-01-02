@@ -78,11 +78,13 @@
 /** \brief vdpBase values - the render base selected by PICO9918_CONF_VDP_BASE */
 #define PICO9918_BASE_TMS9918 0x00 /**< the TMS9918A base, which the F18A unlock extends */
 #define PICO9918_BASE_V9938   0x01 /**< the V9938 base */
+#define PICO9918_BASE_V9958   0x02 /**< the V9938 base with the V9958's additions */
 #define PICO9918_BASE_SMS     0x03 /**< the Sega Master System base, a 315-5246 */
 
 /** \brief PICO9918_CONF_CAPS bits. A build that lacks a capability leaves the byte as stored, so
  *         one written by another image can read back set: offer, never rely on, what it says */
 #define PICO9918_CAP_V9938  0x01 /**< PICO9918_CONF_VDP_BASE can select the V9938 */
+#define PICO9918_CAP_V9958  0x02 /**< PICO9918_CONF_VDP_BASE can select the V9958 */
 #define PICO9918_CAP_SMS    0x04 /**< PICO9918_CONF_VDP_BASE can select the Sega Master System */
 #define PICO9918_CAP_REBOOT 0x08 /**< PICO9918_CONF_REBOOT restarts the board */
 
@@ -130,7 +132,7 @@ typedef enum
   PICO9918_CONF_VDP_DEVICE       = 12, // emulated host-clock variant (GROMCLK/CPUCLK pins)
   PICO9918_CONF_DISP_DRIVER_PREF = 13, // 0 = AUTO (detect dongle), 1 = force VGA, 2 = force SCART
   PICO9918_CONF_VGA_MODE         = 14, // 0 = 480p60 (extensible)
-  PICO9918_CONF_VDP_BASE         = 15, // render base: PICO9918_BASE_TMS9918 / _V9938 / _SMS
+  PICO9918_CONF_VDP_BASE         = 15, // render base: PICO9918_BASE_TMS9918 / _V9938 / _V9958 / _SMS
 
   PICO9918_CONF_DIAG             = 16,
   PICO9918_CONF_DIAG_REGISTERS   = 17,

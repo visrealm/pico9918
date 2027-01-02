@@ -59,7 +59,8 @@ rebootFields:
 saveOptions: PROCEDURE
 
 #if V9938_PROBE
-    IF tempConfigValues(PICO9918_CONF_VDP_BASE) = 1 THEN GOSUB mde1Refresh
+    I = tempConfigValues(PICO9918_CONF_VDP_BASE)
+    IF I = 1 OR I = 2 THEN GOSUB mde1Refresh
 #endif
 
     tempConfigValues(PICO9918_CONF_HOST_MACHINE) = HOST_MACHINE

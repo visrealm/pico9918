@@ -44,6 +44,9 @@ option(PICO9918_V9938_BASE "V9938 base: 128KB VRAM, the F18A state outside it, t
 
 option(PICO9918_SMS_BASE "Sega Master System base: the 315-5246's Mode 4" OFF)
 
+# The V9958's additions to the V9938 base. Nothing without it. The firmware sets it from the board.
+option(PICO9918_V9958_BASE "V9958 base: horizontal scroll, commands in every mode and YJK, on the V9938 base" ON)
+
 # Span and map access for a debugger's memory pane. It is part of the normal host
 # surface; the firmware turns it off because a board has no one to show it to.
 option(PICO9918_DEBUG_API "Debugger memory, register and GPU access" ON)
